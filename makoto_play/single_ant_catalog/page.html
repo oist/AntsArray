@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Single-ant cup experiments: catalog</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="mockbar" class="mockbar" hidden></div>
+<div class="main" id="main">
+<header class="top">
+  <div class="titles">
+    <h1>Single-ant cup experiments</h1>
+    <p class="sub">What was recorded, what was done to the ants, and what to watch for before analysing the data.
+      <b>All times are JST (UTC+9).</b></p>
+  </div>
+  <div class="tools">
+    <div class="search">
+      <input id="q" type="search" placeholder="Search: 11-18, cup 12, ID 81" aria-label="Search by date, cup or tag ID" autocomplete="off">
+      <div id="qres" class="qres" role="listbox" hidden></div>
+    </div>
+    <details class="dl"><summary class="btn">Download CSV</summary>
+      <div class="dlmenu">
+        <button class="btn" data-csv="blocks">blocks.csv</button>
+        <button class="btn" data-csv="events">events.csv</button>
+        <button class="btn" data-csv="ants">ants.csv</button>
+      </div>
+    </details>
+    <button class="btn" id="theme" title="Light / dark" aria-label="Switch light / dark">&#9680;</button>
+  </div>
+</header>
+
+<nav class="shortcuts" id="shortcuts" aria-label="Find blocks for"></nav>
+
+<section class="card tlcard" aria-label="Timeline">
+  <div class="tlbar">
+    <div class="layers" id="layers" role="group" aria-label="Timeline layers"></div>
+    <span class="spacer"></span>
+    <span id="tlrange" class="muted"></span>
+    <button class="btn small" id="tlall">Whole period</button>
+  </div>
+  <div id="tl" class="tlwrap"></div>
+  <div id="tllegend" class="legend"></div>
+</section>
+
+<section class="rounds" id="rounds" aria-label="Experiments"></section>
+<div id="earlier"></div>
+<footer id="foot" class="foot"></footer>
+</div>
+
+<aside id="panel" class="panel" aria-hidden="true" role="dialog" aria-label="Details">
+  <div class="phead">
+    <nav id="crumbs" class="crumbs" aria-label="Where you are"></nav>
+    <label class="srcsw" title="Show where each statement comes from"><input type="checkbox" id="showsrc"> sources</label>
+    <button class="btn small" id="pclose" aria-label="Close the panel">&#10005;</button>
+  </div>
+  <div id="pbody" class="pbody"></div>
+</aside>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>/*__JS__*/</script>
+</body>
+</html>

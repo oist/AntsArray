@@ -1,0 +1,5 @@
+round	grouping	group	cups	rule	source
+3	perturbation 1	treated	3;4;5;8;9;12;13;14;17;18;21;22;23;26;27;30;31;32;35;36;39;40;41	right half of the grid (columns 5-9); lids off during the perturbation	round3_20261116/README.md: Perturbation 1 (Groups, Makoto 11-19)
+3	perturbation 1	control	1;2;6;7;10;11;15;16;19;20;24;25;28;29;33;34;37;38	columns 1-4; lids kept on, kept out of the air	round3_20261116/README.md: Perturbation 1 (Groups, Makoto 11-19)
+4	sleep deprivation	deprived	1;2;3;6;7;10;11;12;15;16;19;20;21;24;25;28;29;30;33;34;37;38;39	grid columns 1-5 of the cup BEFORE the manipulation	round4_20261124/README.md: Design (Groups) + single_ant_layout_20261124.xlsx (Group)
+4	sleep deprivation	control	4;5;8;9;13;14;17;18;22;23;26;27;31;32;35;36;40;41	grid columns 6-9 of the cup BEFORE the manipulation	round4_20261124/README.md: Design (Groups) + single_ant_layout_20261124.xlsx (Group)

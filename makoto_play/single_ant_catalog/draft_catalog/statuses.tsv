@@ -1,0 +1,19 @@
+status	state	meaning	source
+ok	ok	the ant's tag ID is read in its cup as expected	round3_20261116/README.md: Files + round2_20261105/README.md: Tag IDs
+check_no_id	notag	no tag ID could be read for the ant in this cup (identify it by its cup)	round3_20261116/README.md: Files (cup_tag_ids_20261118.tsv) + round4_20261124/README.md: Files
+check_ends	weak	the ant's own ID is on top in less than 80 % of the 10-min bins	round3_20261116/README.md: Files (cup_tag_ids_20261119.tsv)
+swapped_out	ok	left this cup at an exchange (in_cup_until)	round3_20261116/README.md: Files (cup_tag_ids_20261118.tsv) + Timeline 11-18 19:48
+swapped_in	ok	came into this cup at an exchange (in_cup_from)	round3_20261116/README.md: Files (cup_tag_ids_20261118.tsv) + Timeline 11-18 19:48
+dead_after_recording	ok	alive at the end of the round-2 recording; found dead on 2026-11-12	round2_20261105/README.md: Files (cup_tag_ids_20261105.tsv)
+dead	ok	died during the recordings; the cup's events give when (in_cup_until = its last read, the end of the last block checked, or empty)	round2_20261105/README.md: Files (cup_tag_ids_20261105.tsv) + round2_perturbation_20261112/README.md: Cups at the end
+ok_tag_obstructed	ok	the tag is obstructed from some time on (cup 3: a speck from 11-06 22:40): identify the ant by its cup from then; the cup's tag event marks from when	round2_20261105/README.md: Tag IDs (Cup 3); meaning from the status name and the row note
+no_id_replaced	notag	the ant had no readable ID (printed face of the tag peeled off) and was replaced	round2_20261105/README.md: Tag IDs (Cup 5); meaning from the status name and the row note
+untagged_replaced	notag	the ant had no tag and was replaced	round2_20261105/README.md: Tag IDs (Cup 34); meaning from the status name and the row note
+ok_replacement	ok	an ant put in to replace one without a readable tag	round2_20261105/README.md: Tag IDs (Cups 5 and 34); meaning from the status name and the row notes
+ok_tag_unread	ok	the tag stops being read from some time on while the ant lives (cup 11 from 11-11 08:30): identify it by its cup from then; the cup's tag event marks from when	round2_20261105/README.md: Tag IDs (Cup 11); meaning from the status name and the row note
+escaped	ok	the ant left its cup (in_cup_until = its last read inside it, or the estimated time it left)	round2_20261105/README.md: Tag IDs (Cup 26) + round2_perturbation_20261112/README.md: Recording incidents (Cup 19)
+ok_low_reads	weak	the ID is stable but read 5-10 times less often than in other cups; SLEAP still detects the ant	round2_20261105/README.md: Tag IDs (Cups 26 and 39)
+ok_new	ok	an ant put in on 2026-11-12 in place of a dead or dying ant (or into the empty cup 26); its colony as written in the ant table	round2_perturbation_20261112/README.md: Timeline 11-12 14:48-15:43 + round2_perturbation_20261112/cup_tag_ids_perturb_20261112.tsv notes
+removed_during_treatment	ok	looked close to dying during the airflow treatment and was replaced at 22:13 on 11-12	round2_perturbation_20261112/README.md: Perturbation (Ants replaced during the treatment)
+resident	ok	the ant held the cup (its own cup, or the cup it was put into)	round1_20261026/single_ant_cup_history_20261029.xlsx: by cup ('In cup as')
+escaped_in	mixed	the ant was in another cup's place for a while (escaped into it, or put there by mistake); the cup may hold two or more ants then	round1_20261026/single_ant_cup_history_20261029.xlsx: by cup ('In cup as') + notes

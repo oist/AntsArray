@@ -1,0 +1,8 @@
+from	until	mode	lights_on	lights_off	measured	note	source
+2026-10-26 00:00	2026-10-29 19:32	LD	05:32	19:32	no	Default timer setting; not measured from the video.	Makoto, 2026-12-02: lights on 05:32-19:32 unless a record says otherwise
+2026-10-29 19:32	2026-11-02 05:26	DD			no	Session NOTE at 19:54 on 10-29 'white lights permanetly off': dark from the timer's 19:32 light-off (or at the latest the note) to the end of 20261029/block01; not measured.	sess_20261029_100422.txt (20261029/block01) + Makoto, 2026-12-02: lights on 05:32-19:32 unless a record says otherwise
+2026-11-05 00:00	2026-11-06 19:32	LD	05:33	19:32	yes	Timer about 05:30 / 19:30 (14 h light); steps measured on cam13 and cam21 keyframes, good to about a minute.	round2_20261105/README.md: Light schedule (measured)
+2026-11-06 19:32	2026-11-10 05:32	DD			yes	82 h of constant darkness; checked to 21:41 on 11-07 and on every keyframe of 20261108/block01 (21:41 on 11-07 to 18:09 on 11-08 not checked).	round2_20261105/README.md: Light schedule (measured)
+2026-11-10 05:32	2026-11-12 00:05	LD	05:32	19:32	yes	On at 05:32 on 11-10 and 05:33 on 11-11, off at 19:32.	round2_20261105/README.md: Light schedule (measured)
+2026-11-12 00:05	2026-11-16 09:09	LD	05:32	19:32	yes	The round-2 timer: steps measured on cam13 and cam21 (on 05:31-05:33, off 19:31-19:33); no video during the treatment night.	round2_perturbation_20261112/README.md: Timeline + Analysis notes (Light)
+2026-11-16 09:09	2026-11-28 00:00	LD	05:33	19:32	no	Timer as in round 2, on 05:33, off 19:32 (the READMEs of rounds 3 and 4); not measured from the video.	round3_20261116/README.md: Timeline (introduction) + round4_20261124/README.md: Recordings

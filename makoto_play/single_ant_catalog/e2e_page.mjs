@@ -1,0 +1,215 @@
+// End-to-end check of the catalog page as collaborators open it: from file://, in headless Chrome.
+//
+//   node makoto_play/single_ant_catalog/e2e_page.mjs <index.html> <out_dir> [chrome.exe]
+//
+// Drives the page through the DevTools protocol (Node built-ins only: fetch, WebSocket), clicks
+// through the three layers, the layer switches, a shortcut, the search, the hash links, the
+// frame/clock converter and the CSV export, fails on any page error, and saves screenshots and a
+// log (e2e_log_<stamp>.txt) to <out_dir>.
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const [page, outDir, chromeArg] = process.argv.slice(2);
+if (!page || !outDir) { console.error('usage: node e2e_page.mjs <index.html> <out_dir> [chrome.exe]'); process.exit(2); }
+const CHROME = chromeArg || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const PORT = 9300 + Math.floor(Math.random() * 500);
+fs.mkdirSync(outDir, {recursive: true});
+const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+const logLines = [];
+const log = s => { console.log(s); logLines.push(s); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-catalog-e2e-'));
+const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
+  '--no-first-run', '--no-default-browser-check', '--window-size=1500,950', 'about:blank'], {stdio: 'ignore'});
+
+async function target() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      const t = list.find(x => x.type === 'page');
+      if (t) return t.webSocketDebuggerUrl;
+    } catch { /* Chrome still starting */ }
+    await sleep(200);
+  }
+  throw new Error('Chrome did not open a debugging port');
+}
+
+const ws = new WebSocket(await target());
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+let seq = 0;
+const pending = new Map(), errors = [], waiters = [];
+ws.onmessage = m => {
+  const msg = JSON.parse(m.data);
+  if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); return; }
+  if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
+  if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(msg.params.type)) errors.push(msg.params.args.map(a => a.value).join(' '));
+  if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') errors.push(msg.params.entry.text);
+  for (const w of waiters.splice(0)) w(msg);
+};
+const send = (method, params = {}) => new Promise((res, rej) => {
+  const id = ++seq;
+  pending.set(id, msg => (msg.error ? rej(new Error(`${method}: ${msg.error.message}`)) : res(msg.result)));
+  ws.send(JSON.stringify({id, method, params}));
+});
+async function js(expr) {
+  const r = await send('Runtime.evaluate', {expression: expr, awaitPromise: true, returnByValue: true});
+  if (r.exceptionDetails) throw new Error(`page threw: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
+  return r.result.value;
+}
+async function shot(name) {
+  const r = await send('Page.captureScreenshot', {format: 'png'});
+  fs.writeFileSync(path.join(outDir, `${name}.png`), Buffer.from(r.data, 'base64'));
+}
+let failed = 0;
+function check(name, ok, detail = '') {
+  log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
+  if (!ok) failed++;
+}
+const click = sel => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false;
+  e.dispatchEvent(new MouseEvent('click', {bubbles: true})); return true; })()`);
+const settle = () => js('new Promise(r => setTimeout(r, 120))');
+
+await send('Runtime.enable'); await send('Page.enable'); await send('Log.enable');
+await send('Emulation.setDeviceMetricsOverride', {width: 1500, height: 950, deviceScaleFactor: 1, mobile: false});
+const url = pathToFileURL(path.resolve(page)).href;
+log(`page: ${url}`);
+await send('Page.navigate', {url});
+await new Promise(res => { const w = m => (m.method === 'Page.loadEventFired' ? res() : waiters.push(w)); waiters.push(w); });
+await settle();
+
+// Layer 1
+const l1 = await js(`({cards: $$('.rcard').length, rounds: ROUNDS.length, blocks: $$('.tl-block').length, nBlocks: BLOCKS.filter(b => b.t0 != null).length,
+  layers: Object.fromEntries($$('[data-layer]').map(i => [i.dataset.layer, i.checked])), incidMarks: $$('#tl circle').length,
+  jst: document.querySelector('.sub').textContent.includes('JST'), panel: document.body.classList.contains('panel-open')})`);
+check('one card per round', l1.cards === l1.rounds, `${l1.cards} cards`);
+check('every block on the timeline', l1.blocks === l1.nBlocks, `${l1.blocks} bands`);
+check('default layers: light + manipulations only', l1.layers.light && l1.layers.manip && !l1.layers.incid && !l1.layers.proc);
+check('no incident markers by default', l1.incidMarks === 0);
+check('page says JST', l1.jst);
+check('panel closed at start', !l1.panel);
+await shot('1_overview');
+
+// Layer 2: round card
+const first = await js('ROUNDS[0].round');
+await click('.rcard'); await settle();
+const l2 = await js(`({hash: location.hash, open: document.body.classList.contains('panel-open'), h2: $('#pbody h2').textContent,
+  notes: $$('#pbody ol.notes li').length, rows: $$('#pbody tr.click').length, cups: $$('#pbody .cupdot').length})`);
+check('round card opens the panel', l2.open && l2.hash === `#round${first}`, l2.hash);
+check('round panel: what was done, recordings, cup map', l2.notes >= 3 && l2.rows >= 1 && l2.cups >= 41, `${l2.notes} notes, ${l2.rows} blocks, ${l2.cups} cups`);
+await shot('2_round');
+
+// Layer 3: block, then cup
+await click('#pbody tr.click'); await settle();
+const l3 = await js(`({hash: location.hash, facts: $$('#pbody .facts dt').length, checks: $$('#pbody .ok').length, bad: $$('#pbody .bad').length})`);
+check('block row opens the block', /^#round[\w-]+\/\w+$/.test(l3.hash), l3.hash);
+check('block facts shown, no README mismatch', l3.facts >= 10 && l3.bad === 0, `${l3.facts} facts, ${l3.checks} README matches`);
+await shot('3_block');
+await click('#pbody .cupdot[aria-label="Cup 12"]'); await settle();
+const l4 = await js(`({hash: location.hash, h2: $('#pbody h2').textContent, rows: $$('#pbody tbody tr').length, bars: $$('#pbody .ubar').length})`);
+check('cup on the map opens the cup', /\/cup12$/.test(l4.hash) && l4.h2.startsWith('Cup 12'), l4.hash);
+check('cup: occupants and usable-time bars', l4.rows >= 1 && l4.bars >= 1, `${l4.rows} rows, ${l4.bars} bars`);
+await shot('4_cup');
+
+// Hash links straight to a place
+for (const h of await js('[...ROUNDS.map(r => "#round" + r.round), ...BLOCKS.map(b => `#round${b.round}/${b.key}`), ...ROUNDS.map(r => `#round${r.round}/cup4`)]')) {
+  await js(`location.hash = ${JSON.stringify(h)}`); await settle();
+  const ok = await js(`document.body.classList.contains('panel-open') && location.hash === ${JSON.stringify(h)} && $('#pbody h2') !== null`);
+  check(`hash link ${h}`, ok);
+}
+if (await js(`!!BBY['20261118_b01']`)) {
+  await js(`location.hash = '#round3/20261118_b01/cup12'`); await settle();
+  check('deep link #round3/20261118_b01/cup12', await js(`$('#crumbs').textContent.includes('cup 12') && $('#crumbs').textContent.includes('20261118/block01')`));
+  await js(`location.hash = '#round3/20261118_b01'`); await settle();
+  const conv = await js(`(() => { const i = $('[data-conv="time"]'); i.value = '19:35'; i.dispatchEvent(new Event('input', {bubbles: true}));
+    return i.closest('.conv').querySelector('[data-out]').textContent; })()`);
+  check('clock -> frame: 11-18 19:35 is frame 835,123 (README)', conv.endsWith('= frame 835,123, chunk 019'), conv);
+  const back = await js(`(() => { const i = $('[data-conv="frame"]'); i.value = '835123'; i.dispatchEvent(new Event('input', {bubbles: true}));
+    return i.closest('.conv').querySelector('[data-out]').textContent; })()`);
+  check('frame -> clock: frame 835,123 falls in 11-18 19:34:59-19:35:00', back.startsWith('2026-11-18 19:34:59.9') || back.startsWith('2026-11-18 19:35:00'), back);
+  await js(`location.hash = '#round3/cup99'`); await settle();
+  check('a cup number outside 1-41 falls back to the round', await js(`$('#pbody h2').textContent.startsWith('Round 3')`));
+  check('leave-out window in frames as in the README', await js(`$('#pbody .critbox').textContent.includes('frames 835,123\u2013935,875')`));
+}
+
+// Rounds 1, 2 and the airflow set: cup states from the tables of stays, leave-out frames, README marks
+const states = (key, cup) => js(`BBY[${JSON.stringify(key)}] ? cupSegments(BBY[${JSON.stringify(key)}], ${cup}).map(s => s.state) : null`);
+if (await js(`!!BBY['20261026_b03']`)) {
+  const s = await states('20261026_b03', 2);
+  check('round 1, cup 2: an escaped-in ant shows as another cup\'s ant', s.includes('mixed') && s.includes('ok'), s.join(','));
+  await js(`location.hash = '#round1/20261027_b01/cup1'`); await settle();
+  check('round 1, cup 1: the occupant row says where the ant came from', await js(`$('#pbody tbody').textContent.includes('own cup on 10-26: cup 6')`));
+  await shot('9_round1_cup1');
+}
+if (await js(`!!BBY['20261108_b01']`)) {
+  const s = await states('20261108_b01', 26), t = await states('20261106_b01', 26);
+  check('round 2, cup 26: left out after the escape (README: use only up to 13:52 on 11-07)', s.every(x => x === 'excluded'), s.join(','));
+  check('round 2, cup 26: usable before the escape on 11-07', t[0] === 'ok' && t[t.length - 1] === 'excluded', t.join(','));
+  await js(`location.hash = '#round2/20261105_b02'`); await settle();
+  check('round 2: cup 34 handling window in frames', await js(`$('#pbody .critbox').textContent.includes('frames 492,360–502,435')`));
+  check('round 2 block: README marks and no mismatch', await js(`$$('#pbody .ok').length >= 3 && $$('#pbody .bad').length === 0`));
+}
+if (await js(`!!BBY['20261112_b01']`)) {
+  const a = await states('20261112_b01', 13), b = await states('20261112_b02', 13);
+  check('airflow set, cup 13: left out while the dead round-2 ant is in it, usable after', a.every(x => x === 'excluded') && b[0] === 'ok', `${a} | ${b}`);
+}
+if (await js(`(D.earlier || []).length > 0`)) {
+  await js(`location.hash = ''`); await settle();
+  await js(`$('details.earlier').open = true`); await settle();
+  const e = await js(`({cards: $$('.etest').length, n: D.earlier.length, rows: $$('.etest tbody tr').length,
+    copy: $('#earlier').textContent.includes('most likely a copy')})`);
+  check('earlier tests: one card per folder', e.cards === e.n && e.rows >= e.n, `${e.cards} cards, ${e.rows} recordings`);
+  check('earlier tests: the copied recording is flagged', e.copy);
+  await js(`$('#earlier-test_1').scrollIntoView()`); await settle();
+  await shot('8_earlier');
+  await js(`window.scrollTo(0, 0)`);
+  await js(`$('details.earlier').open = false`);
+}
+
+// Layers, shortcut, search
+await js(`location.hash = ''`); await settle();
+await js(`(() => { for (const k of ['incid', 'proc']) { const i = $('[data-layer="' + k + '"]'); i.checked = true; i.dispatchEvent(new Event('change', {bubbles: true})); } })()`);
+await settle();
+const lay = await js(`({marks: $$('#tl .tl-ev circle').length, strips: $$('#tl rect[data-tip*="ArUco"]').length})`);
+check('incidents layer draws markers', lay.marks > 0, `${lay.marks} markers`);
+check('processing layer draws strips', lay.strips > 0, `${lay.strips} strips`);
+await shot('5_layers');
+await click('[data-sc="baseline"]'); await settle();
+const sc = await js(`({hl: $$('.tl-block.hl').length, dim: $$('.tl-block.dim').length})`);
+check('shortcut highlights matching blocks', sc.hl > 0 && sc.dim > 0, `${sc.hl} highlighted, ${sc.dim} dimmed`);
+await shot('6_shortcut');
+await click('[data-sc="baseline"]');
+for (const [q, min] of [['81', 1], ['cup 12', 1], ['11-18', 1], ['ID 30', 1], ['11-12', 1], ['10-27', 1]]) {
+  const n = await js(`(() => { $('#q').value = ${JSON.stringify(q)}; $('#q').dispatchEvent(new Event('input')); return $$('#qres button').length; })()`);
+  check(`search "${q}"`, n >= min, `${n} results`);
+}
+await click('#qres button'); await settle();
+check('search result opens the panel', await js(`document.body.classList.contains('panel-open')`));
+await js(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))`); await settle();
+await js(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))`); await settle();
+check('Escape closes the panel', await js(`!document.body.classList.contains('panel-open')`));
+
+// CSV export (capture the blob instead of downloading)
+const csv = await js(`(async () => { const out = {}; const orig = URL.createObjectURL; const blobs = [];
+  URL.createObjectURL = b => { blobs.push(b); return 'blob:x'; };
+  HTMLAnchorElement.prototype.click = function () {};
+  for (const k of ['blocks', 'events', 'ants']) { CSV[k](); out[k] = (await blobs[blobs.length - 1].text()).split('\\r\\n').length - 1; }
+  URL.createObjectURL = orig; return {...out, nb: BLOCKS.length, ne: EVENTS.length, na: OCC.length}; })()`);
+check('blocks.csv has one row per block', csv.blocks === csv.nb, `${csv.blocks}`);
+check('events.csv has one row per event', csv.events === csv.ne, `${csv.events}`);
+check('ants.csv has one row per occupant', csv.ants === csv.na, `${csv.ants}`);
+
+// Dark theme
+await click('#theme'); await settle();
+check('dark theme', await js(`document.documentElement.dataset.theme === 'dark'`));
+await js(`location.hash = '#round' + ROUNDS[ROUNDS.length - 1].round`); await settle();
+await shot('7_dark_round');
+
+check('no page errors or warnings', errors.length === 0, errors.slice(0, 5).join(' | '));
+log(failed ? `${failed} check(s) FAILED` : 'all checks passed');
+fs.writeFileSync(path.join(outDir, `e2e_log_${stamp}.txt`), logLines.join('\n') + '\n');
+ws.close(); chrome.kill();
+setTimeout(() => { try { fs.rmSync(profile, {recursive: true, force: true}); } catch { /* Chrome may still hold files */ } process.exit(failed ? 1 : 0); }, 500);

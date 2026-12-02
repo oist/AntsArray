@@ -1,0 +1,232 @@
+"""Tests for records.py: validation of the curated tables and the stdlib xlsx reader."""
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import records as R  # noqa: E402
+
+HEADER = "\t".join(R.EVENT_COLUMNS)
+
+
+def write_events(tmp_path, *rows):
+    p = tmp_path / "events.tsv"
+    p.write_text("\n".join([HEADER, *rows]) + "\n", encoding="utf-8")
+    return p
+
+
+def row(**kw):
+    base = {"id": "E1", "start": "2026-11-18 19:35", "end": "2026-11-18 20:45", "time_note": "", "round": "3",
+            "block": "20261118/block01", "kind": "disturbance", "cups": "all", "description": "people in view",
+            "exclude": "1", "source": "round3/README.md: Timeline"}
+    base.update(kw)
+    return "\t".join(base[c] for c in R.EVENT_COLUMNS)
+
+
+def load(tmp_path, *rows):
+    return R.load_events(write_events(tmp_path, *rows), {"3", "4"}, {"20261118/block01"})
+
+
+def test_event_is_parsed(tmp_path):
+    (e,) = load(tmp_path, row())
+    assert e["exclude"] is True and e["cups"] == "all" and e["block"] == "20261118_b01"
+    assert e["start"] == "2026-11-18 19:35:00" and e["end"] == "2026-11-18 20:45:00"
+
+
+def test_cup_list_and_blank_block(tmp_path):
+    (e,) = load(tmp_path, row(cups="12;21", block="", kind="exchange", exclude="0", end=""))
+    assert e["cups"] == [12, 21] and e["block"] == "" and e["end"] == ""
+
+
+@pytest.mark.parametrize("bad, msg", [
+    ({"kind": "accident"}, "unknown kind"),
+    ({"round": "9"}, "unknown round"),
+    ({"block": "20261199/block01"}, "unknown block"),
+    ({"exclude": "yes"}, "exclude must be"),
+    ({"source": ""}, "no source"),
+    ({"start": "11-18 19:35"}, "bad time"),
+    ({"end": "2026-11-18 19:00"}, "end before start"),
+    ({"cups": "0;3"}, "cup out of range"),
+    ({"cups": "3,4"}, "bad cup list"),
+])
+def test_bad_rows_are_refused(tmp_path, bad, msg):
+    with pytest.raises(R.RecordError, match=msg):
+        load(tmp_path, row(**bad))
+
+
+def test_leave_out_window_must_name_cups(tmp_path):
+    with pytest.raises(R.RecordError, match="must name its cups"):
+        load(tmp_path, row(cups=""))
+
+
+def test_tsv_with_bom_and_quotes(tmp_path):
+    p = tmp_path / "t.tsv"
+    p.write_bytes('﻿a\tb\n"quoted start\tx\nplain\ty\n'.encode("utf-8"))
+    assert R.read_tsv(p) == [{"a": '"quoted start', "b": "x"}, {"a": "plain", "b": "y"}]
+
+
+def test_tsv_row_with_extra_cells_is_refused(tmp_path):
+    p = tmp_path / "t.tsv"
+    p.write_text("a\tb\n1\t2\t3\n", encoding="utf-8")
+    with pytest.raises(R.RecordError, match="more cells"):
+        R.read_tsv(p)
+
+
+def test_duplicate_ids_are_refused(tmp_path):
+    with pytest.raises(R.RecordError, match="duplicate"):
+        load(tmp_path, row(), row())
+
+
+def test_block_key():
+    assert R.block_key("20261118/block01") == "20261118_b01"
+    assert R.block_key("20251210_1") == "20251210_1"
+
+
+def test_groups_must_not_overlap():
+    groups = [{"round": "3", "grouping": "p1", "group": "treated", "cups": [3, 4]},
+              {"round": "3", "grouping": "p1", "group": "control", "cups": [4, 5]}]
+    with pytest.raises(R.RecordError, match="cup 4"):
+        R.check_groups(groups)
+
+
+def write_xlsx(path, rows, sheet_name="Sheet1"):
+    """Minimal workbook with one named sheet: first column through a shared string (with a phonetic
+    reading that must be ignored), the rest as numbers or inline strings."""
+    shared = sorted({r[0] for r in rows})
+    cells = []
+    for i, r in enumerate(rows, start=1):
+        cs = [f'<c r="A{i}" t="s"><v>{shared.index(r[0])}</v></c>']
+        for j, v in enumerate(r[1:], start=1):
+            col = "ABCDEFGHIJKLMNOP"[j]
+            if isinstance(v, (int, float)):
+                cs.append(f'<c r="{col}{i}"><v>{v}</v></c>')
+            elif v:
+                cs.append(f'<c r="{col}{i}" t="inlineStr"><is><t>{v}</t></is></c>')
+        cells.append(f'<row r="{i}">{"".join(cs)}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    rel = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("xl/sharedStrings.xml", f'<sst {ns}>' + "".join(
+            f"<si><t>{s}</t><rPh sb=\"0\" eb=\"1\"><t>yomi</t></rPh></si>" for s in shared) + "</sst>")
+        z.writestr("xl/workbook.xml", f'<workbook {ns} {rel}><sheets><sheet name="other" sheetId="1" r:id="rId1"/>'
+                   f'<sheet name="{sheet_name}" sheetId="2" r:id="rId2"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels",
+                   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Target="worksheets/sheet9.xml"/>'
+                   '<Relationship Id="rId2" Target="worksheets/sheet1.xml"/></Relationships>')
+        z.writestr("xl/worksheets/sheet9.xml", f'<worksheet {ns}><sheetData/></worksheet>')
+        z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData>{"".join(cells)}</sheetData></worksheet>')
+
+
+def layout_rows(n=41):
+    rows = [["Well #", "row", "col", "Colony #", "Tag ID", "Broods", "Group", "Note"]]
+    for cup in range(1, n + 1):
+        rows.append([str(cup), (cup - 1) // 5 + 1, cup % 9 or 9, "#14" if cup != 12 else "#21", "", "nurse", "", ""])
+    return rows
+
+
+def test_read_layout(tmp_path):
+    p = tmp_path / "layout.xlsx"
+    write_xlsx(p, layout_rows())
+    layout = R.load_layout(p)
+    assert len(layout) == 41
+    assert layout[12]["colony"] == "#21" and layout[1]["row"] == 1 and layout[1]["role"] == "nurse"
+
+
+def test_layout_needs_41_cups(tmp_path):
+    p = tmp_path / "layout.xlsx"
+    write_xlsx(p, layout_rows(40))
+    with pytest.raises(R.RecordError, match="40 cups"):
+        R.load_layout(p)
+
+
+def test_new_event_kinds_are_accepted(tmp_path):
+    for kind in ("housing", "weak", "recording"):
+        (e,) = load(tmp_path, row(kind=kind, exclude="0", cups=""))
+        assert e["kind"] == kind
+
+
+def test_layout_path_is_relative_to_records_when_it_names_a_folder():
+    assert R.layout_path({"records_dir": "round3", "layout": "l.xlsx"}) == "round3/l.xlsx"
+    assert R.layout_path({"records_dir": "round2p", "layout": "round2/l.xlsx"}) == "round2/l.xlsx"
+
+
+def test_statuses_table(tmp_path):
+    p = tmp_path / "statuses.tsv"
+    p.write_text("status\tstate\tmeaning\tsource\nok\tok\tread\tR\nescaped_in\tmixed\tvisitor\tH\n", encoding="utf-8")
+    assert R.load_statuses(p)["escaped_in"] == {"state": "mixed", "meaning": "visitor", "source": "H"}
+    p.write_text("status\tstate\tmeaning\tsource\nok\tfine\tread\tR\n", encoding="utf-8")
+    with pytest.raises(R.RecordError, match="state must be"):
+        R.load_statuses(p)
+    p.write_text("status\tstate\tmeaning\tsource\nok\tok\t\tR\n", encoding="utf-8")
+    with pytest.raises(R.RecordError, match="meaning and source"):
+        R.load_statuses(p)
+
+
+HISTORY_HEADER = ["Cup", "Cup is for", "Ant ID", "Ant colony", "Ant role", "Ant's own cup (10-26)", "In cup as",
+                  "From", "To", "How it came", "How it left", "State (from image activity)"]
+
+
+def history_rows():
+    return [HISTORY_HEADER,
+            ["1", "#10-2 nurse", 38, "#10-2", "nurse", "cup 1", "resident", "10-26 18:41", "10-27 06:11", "start",
+             "escaped 06:11", ""],
+            ["1", "#10-2 nurse", 27, "#10-2", "forager", "cup 6", "resident", "10-27 09:18",
+             "10-29 08:58 (end of recording)", "put here at the put-back", "end", "dead? from 10-28 15:00"],
+            ["2", "#10-2 nurse", 39, "#10-2", "nurse", "cup 3", "escaped in", "10-27 08:04", "10-27 09:12",
+             "escaped from cup 3", "kept here", ""]]
+
+
+def test_history_workbook_becomes_a_stays_table(tmp_path):
+    p = tmp_path / "history.xlsx"
+    write_xlsx(p, history_rows(), "by cup")
+    rows = R.load_history_xlsx(p, "2026")
+    assert [r["status"] for r in rows] == ["resident", "resident", "escaped_in"]
+    second = rows[1]
+    assert second["in_cup_from"] == "2026-10-27 09:18:00" and second["in_cup_until"] == "2026-10-29 08:58:00"
+    assert second["colony"] == "#10-2" and second["role"] == "forager" and second["tag_id"] == "27"
+    assert "own cup on 10-26: cup 6" in second["origin"] and "dead? from 10-28 15:00" in second["note"]
+    assert rows[0]["origin"] == "start"
+    assert R.read_xlsx(p, "by cup")[0]["Cup"] == "1"          # the phonetic reading is not in the text
+
+
+def test_history_workbook_with_an_unknown_stay_kind_is_refused(tmp_path):
+    rows = history_rows()
+    rows[1][6] = "visiting"
+    p = tmp_path / "history.xlsx"
+    write_xlsx(p, rows, "by cup")
+    with pytest.raises(R.RecordError, match="In cup as"):
+        R.load_history_xlsx(p, "2026")
+
+
+def test_history_workbook_needs_its_by_cup_sheet_and_allows_an_open_end(tmp_path):
+    p = tmp_path / "history.xlsx"
+    write_xlsx(p, history_rows(), "Sheet1")
+    with pytest.raises(R.RecordError, match="no sheet named 'by cup'"):
+        R.load_history_xlsx(p, "2026")
+    rows = history_rows()
+    rows[2][8] = ""
+    write_xlsx(p, rows, "by cup")
+    assert R.load_history_xlsx(p, "2026")[1]["in_cup_until"] == ""
+
+
+def test_lights_ld_rows_need_on_and_off(tmp_path):
+    p = tmp_path / "lights.tsv"
+    head = "from\tuntil\tmode\tlights_on\tlights_off\tmeasured\tnote\tsource\n"
+    p.write_text(head + "2026-11-05 00:00\t2026-11-06 00:00\tLD\t05:33\t\tyes\tn\tR\n", encoding="utf-8")
+    with pytest.raises(R.RecordError, match="lights_on and lights_off"):
+        R.load_lights(p)
+    p.write_text(head + "2026-11-05 00:00\t2026-11-06 00:00\tDD\t\t\tyes\tn\tR\n", encoding="utf-8")
+    assert R.load_lights(p)[0]["mode"] == "DD"
+
+
+def test_earlier_table_needs_folder_and_source(tmp_path):
+    p = tmp_path / "earlier.tsv"
+    p.write_text("folder\tlabel\tnote\tsource\ntest_1\tT\tnote\tmanifest\n", encoding="utf-8")
+    assert R.load_earlier(p)[0]["folder"] == "test_1"
+    p.write_text("folder\tlabel\tnote\tsource\ntest_1\tT\tnote\t\n", encoding="utf-8")
+    with pytest.raises(R.RecordError, match="folder and source"):
+        R.load_earlier(p)
