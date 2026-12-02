@@ -93,12 +93,14 @@ Event kinds: `setup` (ants placed in the cups), `manipulation`, `housing` (cover
 ant), `light`, `death`, `weak` (moves far less than normal, alive), `stopped` (stops moving or is
 no longer read; dead, lost or hidden not known), `tag` (tag unreadable, ant alive), `escape`,
 `replacement`, `exchange`, `disturbance`, `recording` (a PC stops, cameras lose frames),
-`observation`. `exclude = 1` marks a window to leave out of every analysis of the cups named.
+`novideo` (no camera sees the cups named from `start` to `end`: missing data, the ants stay in the
+analysis; needs cups and an end), `observation`. `exclude = 1` marks a window to leave out of every
+analysis of the cups named.
 
 `end` is when the described state ends; leave it empty if it does not end. For `death` and
 `escape` the page treats the state as lasting until the next `setup` or `replacement` in that cup
-(an `end` there gives the window in which it happened); `stopped`, `tag` and `weak` last until
-their `end`, or else the same.
+(an `end` there gives the window in which it happened); `stopped`, `tag`, `weak` and `novideo`
+last until their `end`, or else the same.
 
 Shortcut tags in `blocks.tsv`: `baseline`, `ld_dd`, `pert_before`, `pert_during`, `pert_after`.
 

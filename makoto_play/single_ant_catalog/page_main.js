@@ -7,8 +7,9 @@ const SHORTCUTS = [
     match: b => b.shortcuts.includes('ld_dd')},
   {key: 'pert', label: 'Before / after a perturbation', info: 'Blocks before, during and after a manipulation of the ants.',
     match: b => b.shortcuts.some(s => s.startsWith('pert_'))},
-  {key: 'care', label: 'Leave-out windows & incidents', info: 'Blocks with a window to leave out, or a death, escape, weak ant or ant that stops.',
-    match: b => exclusionsOf(b).length > 0 || eventsOfBlock(b).some(e => ['death', 'escape', 'stopped', 'weak'].includes(e.kind))},
+  {key: 'care', label: 'Leave-out windows & incidents', info: 'Blocks with a window to leave out, cups without video, or a death, escape, weak ant or ant that stops.',
+    match: b => exclusionsOf(b).length > 0 || noVideoOf(b).length > 0
+      || eventsOfBlock(b).some(e => ['death', 'escape', 'stopped', 'weak'].includes(e.kind))},
 ];
 const PERT_ROLE = {pert_before: 'before', pert_during: 'during', pert_after: 'after'};
 const LAYERS = [['light', 'Light / dark'], ['manip', 'Manipulations'], ['incid', 'Incidents'], ['proc', 'Processing status']];

@@ -129,6 +129,7 @@ function blockUseBox(b, r) {
       ${cf ? `Chunk = frame ÷ ${nf(cf)}, rounded down.` : ''} Detection outputs: <span class="code">data/</span>.</p>
     ${pulseWarning(b)}${converter(b)}
     ${exclusionLines(b) || '<p><b>Leave out:</b> no window recorded for this block.</p>'}
+    ${noVideoOf(b).length ? `<p><b>No video</b> (missing data, not a leave-out). ${esc(NO_VIDEO_HOWTO)}</p>${noVideoLines(b)}` : ''}
     <p><b>Identify an ant by:</b> ${esc(r.match_rule)}.</p>
     <p><b>Session log</b> (trigger, stop, notes): <span class="code">${esc((f.session || {}).file || 'not recorded')}</span> in the block folder.</p></div>`;
 }
@@ -138,7 +139,7 @@ function blockView(sel) {
   return `<h2>${esc(b.block)}</h2>
     <div class="chips"><span class="chip">${esc(r.label)}</span><span class="chip">${esc(b.phase)}</span></div>
     ${b.note ? `<p>${esc(b.note)}</p>` : ''}${srcLine(b.source)}
-    ${exclusionLines(b)}
+    ${exclusionLines(b)}${noVideoLines(b)}
     <h3>Recording</h3>${blockFacts(b)}
     <h3>Events in this block</h3>${eventList(eventsOfBlock(b), b.key)}
     <h3>Cups in this block</h3>${censusNote(b)}${cupMap(r, {mode: 'state', block: b, sel: sel.c})}

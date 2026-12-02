@@ -149,6 +149,14 @@ def test_new_event_kinds_are_accepted(tmp_path):
         assert e["kind"] == kind
 
 
+def test_no_video_window_needs_cups_and_end(tmp_path):
+    (e,) = load(tmp_path, row(kind="novideo", exclude="0", cups="13;14"))
+    assert e["kind"] == "novideo" and e["cups"] == [13, 14] and not e["exclude"]
+    for bad in (row(kind="novideo", exclude="0", cups=""), row(kind="novideo", exclude="0", cups="13", end="")):
+        with pytest.raises(R.RecordError, match="without video must name its cups and its end"):
+            load(tmp_path, bad)
+
+
 def test_layout_path_is_relative_to_records_when_it_names_a_folder():
     assert R.layout_path({"records_dir": "round3", "layout": "l.xlsx"}) == "round3/l.xlsx"
     assert R.layout_path({"records_dir": "round2p", "layout": "round2/l.xlsx"}) == "round2/l.xlsx"

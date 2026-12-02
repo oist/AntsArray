@@ -65,6 +65,7 @@ const KIND = {
   housing: {label: 'housing change', color: 'var(--k-housing)', layer: 'manip'},
   weak: {label: 'weak ant', color: 'var(--k-weak)', layer: 'incid'},
   recording: {label: 'recording problem', color: 'var(--k-rec)', layer: 'incid'},
+  novideo: {label: 'no video', color: 'var(--k-rec)', layer: 'incid'},
 };
 const kindChip = k => `<span class="kind" style="background:${KIND[k].color}">${esc(KIND[k].label)}</span>`;
 const evCups = e => (e.cups === 'all' ? ALL_CUPS : e.cups);
@@ -78,18 +79,21 @@ function evWhen(e) {
 
 /* ---------- usable time of a cup ----------
    death and escape last until the next set-up or replacement in that cup (their end, if any, is
-   the window in which they happened); stopped, tag and weak last until their end, or else the same.
-   An excluded interval (exclude = 1) is unusable for every cup it names. The ant tables add a
-   state per stay (statuses.tsv); in a round with a table of stays, a time no stay covers has no
-   ant listed. */
-const COND = {death: 'gone', escape: 'gone', stopped: 'stopped', tag: 'notag', weak: 'weak'};
-const UNTIL_END = new Set(['stopped', 'tag', 'weak']);
+   the window in which they happened); stopped, tag, weak and novideo last until their end, or else
+   the same. An excluded interval (exclude = 1) is unusable for every cup it names. A novideo
+   window is missing data only: the ant stays in the analysis. The ant tables add a state per stay
+   (statuses.tsv); in a round with a table of stays, a time no stay covers has no ant listed. */
+const COND = {death: 'gone', escape: 'gone', stopped: 'stopped', tag: 'notag', weak: 'weak', novideo: 'novideo'};
+const UNTIL_END = new Set(['stopped', 'tag', 'weak', 'novideo']);
 const CLOSERS = new Set(['setup', 'replacement']);
-const PRIO = {unknown: 0, ok: 1, weak: 2, notag: 3, mixed: 4, stopped: 5, empty: 6, gone: 7, excluded: 8};
+const PRIO = {unknown: 0, ok: 1, weak: 2, notag: 3, mixed: 4, stopped: 5, novideo: 6, empty: 7, gone: 8, excluded: 9};
 const STATE_LABEL = {ok: 'usable', weak: 'use with care (weak ant, or flagged by the tag census)',
   notag: 'no readable tag (identify by cup)', mixed: "another cup's ant in the cup", stopped: 'stops / not read',
+  novideo: 'no video (missing data; keep the ant)',
   empty: 'no ant listed (empty, or only a dead ant)', gone: 'dead or escaped', excluded: 'excluded (leave out)',
   unknown: 'no tag census'};
+/* Not the ant's condition: the cup map leaves these out; the usable-time bars show them. */
+const NOT_ANT_STATES = new Set(['excluded', 'novideo']);
 
 function cupConditions(rid, cup) {
   const evs = EVENTS.filter(e => e.round === rid && touches(e, cup));
@@ -139,9 +143,9 @@ function cupSegments(b, cup) {
   return segs;
 }
 function cupWorst(b, cup) {
-  // The cup map summarizes the ant's condition. The usable-time bars show exclusions.
+  // The cup map summarizes the ant's condition. The usable-time bars show exclusions and missing video.
   let st = 'unknown';
-  for (const s of cupSegments(b, cup)) if (s.state !== 'excluded' && PRIO[s.state] > PRIO[st]) st = s.state;
+  for (const s of cupSegments(b, cup)) if (!NOT_ANT_STATES.has(s.state) && PRIO[s.state] > PRIO[st]) st = s.state;
   return st;
 }
 
@@ -160,7 +164,9 @@ function chunkRange(b) {
   const n = (((b.facts || {}).pipeline || {}).n_chunks || []).slice(-1)[0];
   return n ? `000–${pad(n - 1, 3)}` : null;
 }
-const exclusionsOf = b => EVENTS.filter(e => e.exclude && e.round === b.round && e.t0 < b.t1 && (e.t1 ?? e.t0) > b.t0);
+const inBlockTime = (e, b) => e.round === b.round && e.t0 < b.t1 && (e.t1 ?? e.t0) > b.t0;
+const exclusionsOf = b => EVENTS.filter(e => e.exclude && inBlockTime(e, b));
+const noVideoOf = b => EVENTS.filter(e => e.kind === 'novideo' && !e.exclude && inBlockTime(e, b));
 const eventsOfBlock = b => EVENTS.filter(e => e.block === b.key ||
   (!e.block && e.round === b.round && e.t0 >= b.t0 && e.t0 <= b.t1));
 

@@ -148,6 +148,15 @@ if (await js(`!!BBY['20261108_b01']`)) {
   const s = await states('20261108_b01', 26), t = await states('20261106_b01', 26);
   check('round 2, cup 26: left out after the escape (README: use only up to 13:52 on 11-07)', s.every(x => x === 'excluded'), s.join(','));
   check('round 2, cup 26: usable before the escape on 11-07', t[0] === 'ok' && t[t.length - 1] === 'excluded', t.join(','));
+  const nv = await states('20261106_b01', 13);
+  check('round 2, cup 13: no video after the PC2 crash, kept in the analysis (not excluded)',
+    nv[nv.length - 1] === 'novideo' && !nv.includes('excluded') && await js(`cupWorst(BBY['20261106_b01'], 13) !== 'novideo'`), nv.join(','));
+  await js(`location.hash = '#round2/20261106_b01'`); await settle();
+  check('round 2: the PC2 crash is a no-video window, not a leave-out', await js(`$$('#pbody .warnbox').some(x => x.textContent.includes('R2-08'))
+    && !$$('#pbody .critbox').some(x => x.textContent.includes('R2-08'))`));
+  await js(`location.hash = '#round2/20261106_b01/cup13'`); await settle();
+  await js(`$$('#pbody h3').find(h => h.textContent === 'Usable time').scrollIntoView()`); await settle();
+  await shot('10_round2_cup13_novideo');
   await js(`location.hash = '#round2/20261105_b02'`); await settle();
   check('round 2: cup 34 handling window in frames', await js(`$('#pbody .critbox').textContent.includes('frames 492,360–502,435')`));
   check('round 2 block: README marks and no mismatch', await js(`$$('#pbody .ok').length >= 3 && $$('#pbody .bad').length === 0`));

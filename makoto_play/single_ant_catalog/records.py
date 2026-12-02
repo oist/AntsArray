@@ -31,6 +31,7 @@ EVENT_KINDS = {
     "housing": "a change to the cups or the rig (covers, lids) that moves no ant",
     "weak": "the ant moves far less than normal but is alive; use with care",
     "recording": "a recording problem (a PC stops, cameras lose frames)",
+    "novideo": "no camera sees the cups named, from start to end: missing data, the ants stay in the analysis",
 }
 EVENT_COLUMNS = ["id", "start", "end", "time_note", "round", "block", "kind", "cups",
                  "description", "exclude", "source"]
@@ -102,6 +103,8 @@ def load_events(path, rounds, blocks):
             raise RecordError(f"{where}: exclude must be 0 or 1")
         if row["exclude"] == "1" and not row["cups"]:
             raise RecordError(f"{where}: a window to leave out must name its cups (or 'all')")
+        if row["kind"] == "novideo" and not (row["cups"] and row["end"]):
+            raise RecordError(f"{where}: a window without video must name its cups and its end")
         if not row["source"]:
             raise RecordError(f"{where}: no source")
         start = parse_time(row["start"], where)

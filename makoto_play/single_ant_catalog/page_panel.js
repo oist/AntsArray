@@ -9,8 +9,8 @@ const roleText = r => (!r || r === '?' ? 'not given' : r);
    "unknown" or "#14 or #10-2" in the round-1 history) gets a neutral ring. */
 const colonyVar = (r, c) => (r.colonies.includes(c) ? COLONY_VARS[r.colonies.indexOf(c) % COLONY_VARS.length] : 'var(--axis)');
 const goAttr = sel => ` data-go="${esc(hashOf(sel))}" tabindex="0"`;
-const STATE_VAR = {ok: 'ok', weak: 'weak', notag: 'notag', mixed: 'mixed', stopped: 'stop', empty: 'empty', gone: 'gone', unknown: 'unk'};
-const STATE_ORDER = ['ok', 'weak', 'notag', 'mixed', 'stopped', 'empty', 'gone', 'excluded', 'unknown'];
+const STATE_VAR = {ok: 'ok', weak: 'weak', notag: 'notag', mixed: 'mixed', stopped: 'stop', novideo: 'novid', empty: 'empty', gone: 'gone', unknown: 'unk'};
+const STATE_ORDER = ['ok', 'weak', 'notag', 'mixed', 'stopped', 'novideo', 'empty', 'gone', 'excluded', 'unknown'];
 const antText = o => `ID ${o.tag_id || '(no readable tag)'}, ${o.ant_colony}${o.ant_role ? ' ' + o.ant_role : ''}`;
 
 function statusChip(st) {
@@ -77,37 +77,41 @@ function groupingsHtml(r) {
 
 function recordingsTable(bs) {
   const rows = bs.map(b => {
-    const f = b.facts || {}, flags = exclusionsOf(b).length, h = hours(b.t0, b.t1);
+    const f = b.facts || {}, flags = exclusionsOf(b).length, gaps = noVideoOf(b).length, h = hours(b.t0, b.t1);
     return `<tr class="click"${goAttr({r: b.round, b: b.key})}><td><b>${esc(b.block)}</b><div class="muted">${esc(b.phase)}</div></td>
       <td class="num nw">${fmt(b.t0, 'short')} →<br>${fmt(b.t1, 'short')}<div class="muted">${h == null ? '' : h.toFixed(1) + ' h'}</div></td>
       <td>${statusChip(f.aruco_status)}</td><td>${statusChip(f.sleap_status)}</td>
-      <td>${flags ? `<span class="chip crit">${flags} to leave out</span>` : ''}</td></tr>`;
+      <td>${flags ? `<span class="chip crit">${flags} to leave out</span>` : ''}${gaps ? `<span class="chip warn">no video for some cups</span>` : ''}</td></tr>`;
   }).join('');
   return `<table><thead><tr><th>Block</th><th>Recorded (cam01 clock)</th><th>ArUco</th><th>SLEAP</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function exclusionLines(b) {
+function windowFrames(b, e) {
   // The clock of a frame is frame 0 + frame x mean interval; over a long block that runs about a second
   // ahead of the frame count, so the frames are kept within the block's frames.
   const last = Math.max(...((b.facts || {}).frames || [0])) - 1;
   const inBlock = fr => (fr == null ? null : Math.max(0, Math.min(fr, last)));
-  return exclusionsOf(b).map(e => {
-    const f0 = inBlock(frameAt(b, Math.max(e.t0, b.t0))), f1 = inBlock(frameAt(b, Math.min(e.t1 ?? e.t0, b.t1))), cf = chunkFrames(b);
-    const frames = f0 == null ? '' : ` = frames ${nf(f0)}–${nf(f1)}${cf ? ` (chunks ${pad(Math.floor(f0 / cf), 3)}–${pad(Math.floor(f1 / cf), 3)})` : ''}`;
-    return `<div class="critbox"><b>${esc(b.block)}: leave out ${esc(evWhen(e))}</b> (${esc(cupsText(e))})${frames}`
-      + `<div>${esc(e.description)}</div>${srcLine(`${e.id}: ${e.source}`)}</div>`;
-  }).join('');
+  const f0 = inBlock(frameAt(b, Math.max(e.t0, b.t0))), f1 = inBlock(frameAt(b, Math.min(e.t1 ?? e.t0, b.t1))), cf = chunkFrames(b);
+  return f0 == null ? '' : ` = frames ${nf(f0)}–${nf(f1)}${cf ? ` (chunks ${pad(Math.floor(f0 / cf), 3)}–${pad(Math.floor(f1 / cf), 3)})` : ''}`;
 }
+const windowBox = (b, e, cls, what) => `<div class="${cls}"><b>${esc(b.block)}: ${what} ${esc(evWhen(e))}</b> (${esc(cupsText(e))})`
+  + `${windowFrames(b, e)}<div>${esc(e.description)}</div>${srcLine(`${e.id}: ${e.source}`)}</div>`;
+const exclusionLines = b => exclusionsOf(b).map(e => windowBox(b, e, 'critbox', 'leave out')).join('');
+/* Missing data, not a leave-out: count the window as not observed (not as zero activity). */
+const noVideoLines = b => noVideoOf(b).map(e => windowBox(b, e, 'warnbox', 'no video')).join('');
+const NO_VIDEO_HOWTO = 'Keep these ants; treat the window as not observed: leave it out of rates and averages'
+  + ' (do not count it as rest or as zero activity), and compare groups over the times seen for all of them.';
 
 function roundUseBox(r, bs) {
   const hms = [...new Set(bs.map(b => b.hmats || ''))];
-  const excl = bs.map(exclusionLines).join('');
+  const excl = bs.map(exclusionLines).join(''), gaps = bs.map(noVideoLines).join('');
   return `<div class="usebox"><h3>Use this data</h3>
     ${copyRow('records', `${D.meta.records_bucket}/${r.records_dir}/`)}
     <p><b>Identify an ant by:</b> ${esc(r.match_rule)}.</p>${srcLine(r.source)}
     <p><b>Layout sheet:</b> ${srcHtml(r.layout_path)} (one row per cup: colony, role${Object.keys(r.groupings).length ? ', group' : ''}).</p>
     ${r.census === 'stays' ? `<p><b>Ant table:</b> one row per stay of an ant in a cup, with the times it entered and left: ${[...new Set(bs.map(b => b.cup_ids).filter(Boolean))].map(srcHtml).join(', ') || NR}.</p>` : ''}
     ${excl ? `<p><b>Leave out:</b></p>${excl}` : '<p><b>Leave out:</b> no window recorded.</p>'}
+    ${gaps ? `<p><b>No video</b> (missing data, not a leave-out). ${esc(NO_VIDEO_HOWTO)}</p>${gaps}` : ''}
     <p><b>Homography for the tags:</b> ${hms.map(h => (h ? srcHtml(h) : NR)).join('; ')}</p>
     <p><b>Before using a cup</b>, open it (click it on a map) for its usable time: deaths, escapes, unreadable tags and exchanges.</p></div>`;
 }

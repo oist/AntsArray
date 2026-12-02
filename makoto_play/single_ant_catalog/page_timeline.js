@@ -66,6 +66,11 @@ function blockShape(b, x, a, z, Y) {
     parts.push(`<rect x="${e0}" y="${y}" width="${Math.max(2, e1 - e0)}" height="${h}" fill="url(#hatch)"`
       + `${tipAttr(`Leave out ${evWhen(e)} (${cupsText(e)}): ${e.description}`)}/>`);
   }
+  for (const e of noVideoOf(b)) {
+    const e0 = x(Math.max(e.t0, b.t0, a)), e1 = x(Math.min(e.t1, b.t1, z));
+    parts.push(`<rect x="${e0}" y="${Y.block + Y.blockH - 6}" width="${Math.max(2, e1 - e0)}" height="6" class="tl-novid"`
+      + `${tipAttr(`No video ${evWhen(e)} (${cupsText(e)}), missing data: ${e.description}`)}/>`);
+  }
   const label = w > 92 ? `R${b.round} · ${fmt(b.t0, 'day')}` : w > 40 ? fmt(b.t0, 'day') : '';
   if (label) parts.push(`<text x="${x0 + 5}" y="${Y.block + 16}">${esc(label)}</text>`);
   parts.push('</g>');
@@ -124,7 +129,8 @@ function renderTimeline() {
 function renderLegend() {
   const sw = (style, text) => `<span><i style="${style}"></i>${esc(text)}</span>`;
   const out = [sw('background:color-mix(in srgb,var(--info) 55%,var(--surface));border:1px solid var(--info)', 'recording (block)'),
-    sw('background:repeating-linear-gradient(45deg,var(--crit) 0 3px,#fff 3px 6px)', 'leave out (full height: all cups; strip: some cups)')];
+    sw('background:repeating-linear-gradient(45deg,var(--crit) 0 3px,#fff 3px 6px)', 'leave out (full height: all cups; strip: some cups)'),
+    sw('background:var(--s-novid)', 'no video for some cups (missing data)')];
   if (S.layers.light) {
     out.push(sw('background:var(--night);border:1px solid var(--axis)', 'night (hover: measured or timer setting)'),
       sw('background:var(--dd);border:1px solid var(--axis)', 'constant darkness'),
