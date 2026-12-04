@@ -54,7 +54,9 @@ function renderFoot() {
     <span class="code">_records/catalog/</span> (transcribed from the round READMEs; every statement carries its source, see "sources" in the panel),
     the round records (layout sheets, ant tables <span class="code">cup_tag_ids_*.tsv</span>, the round-1 cup history) and, for each block, the camera
     sidecars, the session log and the file names in <span class="code">data/</span>; for the earlier tests, the video names and the small files named
-    there. Links to record files are relative to <span class="code">${esc(m.records_bucket)}/</span>. Where a value has no record the page says <i>not recorded</i>.`;
+    there. ${STANDALONE ? 'In this copy the figures are included; the record files named as sources are not.'
+    : `Links to record files are relative to <span class="code">${esc(m.records_bucket)}/</span>.`} Where a value has no record the page says <i>not recorded</i>.`;
+  if (STANDALONE) $('.sub').insertAdjacentHTML('beforeend', ` <span class="muted">Copy of the catalog as of ${esc(m.generated)}.</span>`);
   if (m.mock) {
     $('#mockbar').hidden = false;
     $('#mockbar').textContent = `Draft for review (${ROUNDS.map(r => r.label).join(', ')}): not yet published.`;

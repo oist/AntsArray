@@ -193,7 +193,7 @@ if (await js(`FIGS.length > 0`)) {
   await click('#pbody .fig'); await settle();
   const v1 = await js(`({open: !$('#viewer').hidden, title: $('#vtitle').textContent, src: $('#vimg').getAttribute('src'), href: $('#vopen').getAttribute('href'),
     count: $('#vcount').textContent, prevOff: $('#vprev').disabled, hash: location.hash})`);
-  check('a figure card opens the viewer', v1.open && v1.title.length > 0 && v1.src === v1.href && /\.png$/.test(v1.src), `${v1.count}: ${v1.title}`);
+  check('a figure card opens the viewer', v1.open && v1.title.length > 0 && v1.src === v1.href && (/\.png$/.test(v1.src) || v1.src.startsWith('data:image/png;base64,')),`${v1.count}: ${v1.title}`);
   check('the viewer keeps the panel where it was', v1.hash === `#round${fr}` && v1.prevOff);
   await js(`new Promise(r => { const i = $('#vimg'); if (i.complete) r(); else i.onload = i.onerror = r; })`); await settle();
   check('the viewer shows the image', await js(`$('#vimg').naturalWidth > 0 && !$('#vbody').classList.contains('miss')`));
@@ -231,6 +231,21 @@ if (await js(`FIGS.length > 0`)) {
     await js(`location.hash = ${JSON.stringify(`#round${fb.r}`)}`); await settle();
     check('going elsewhere closes the viewer', await js(`$('#viewer').hidden`));
   }
+}
+
+// A copy made by package_page.py: nothing on it may need a file or a server path
+if (await js(`STANDALONE`)) {
+  const bad = [];
+  let loaded = 0;
+  for (const h of await js('[...ROUNDS.map(r => "#round" + r.round), ...BLOCKS.map(b => `#round${b.round}/${b.key}`), ...ROUNDS.map(r => `#round${r.round}/cup4`)]')) {
+    await js(`location.hash = ${JSON.stringify(h)}`); await settle();
+    const r = await js(`({links: $$('#pbody a[href]').length, paths: /\\/bucket\\/|ReiterU/.test(document.body.innerText),
+      outside: $$('img[src]').filter(i => !i.getAttribute('src').startsWith('data:')).length})`);
+    if (r.links || r.paths || r.outside) bad.push(h);
+  }
+  loaded = await js(`Promise.all(FIGS.map(f => new Promise(r => { const i = new Image(); i.onload = () => r(i.naturalWidth > 0); i.onerror = () => r(false); i.src = figUrl(f); }))).then(a => a.filter(Boolean).length)`);
+  check('stand-alone copy: no file links, outside images or server paths in any panel', bad.length === 0, bad.join(' '));
+  check('stand-alone copy: every figure is inside the file', loaded === await js('FIGS.length'), `${loaded} figures`);
 }
 
 // Hourly rest strips under the usable-time bars of a cup (rest series of the ArUco tag)

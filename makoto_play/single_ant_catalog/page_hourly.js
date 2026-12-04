@@ -55,7 +55,7 @@ function restStrip(b, cup) {
   if (!REST.views.length || b.t0 == null || b.t1 == null) return '';
   if (!REST_COVERED.has(b.key)) return '<div class="rsnone">Hourly rest: not computed for this block.</div>';
   const es = restOf(b, cup);
-  if (!es.length) return '<div class="rsnone">Hourly rest: this cup is not in the analysis (its README says why).</div>';
+  if (!es.length) return `<div class="rsnone">Hourly rest: this cup is not in the analysis${STANDALONE ? '' : ' (its README says why)'}.</div>`;
   return es.map(e => `${restWho(b, e)}<div class="rsbar">${restCells(b, e)}${cutMark(b, e)}</div>`).join('');
 }
 

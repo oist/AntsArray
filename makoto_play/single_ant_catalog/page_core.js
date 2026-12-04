@@ -171,7 +171,11 @@ const eventsOfBlock = b => EVENTS.filter(e => e.block === b.key ||
   (!e.block && e.round === b.round && e.t0 >= b.t0 && e.t0 <= b.t1));
 
 /* ---------- record links, copy, CSV ---------- */
+/* A copy for people without access to the records (package_page.py): the figures are inside, record files are
+   named but not linked, and there are no server paths to copy. */
+const STANDALONE = !!D.meta.standalone;
 function srcHtml(text) {
+  if (STANDALONE) return esc(text);
   const base = D.meta.link_base || '';
   // Only a path with its folder is a link (relative to _records); a bare file name in a sentence stays text.
   return esc(text).replace(/(_records\/)?([\w.-]+\/)+[\w.-]+\.(md|tsv|xlsx|png|npz|py)/g, m => {
@@ -194,7 +198,7 @@ function copyText(text) {
     navigator.clipboard.writeText(text).then(() => toast('Copied'), fallback);
   } else fallback();
 }
-const copyRow = (label, text) => `<div class="copyrow"><span class="muted" style="min-width:64px">${esc(label)}</span>`
+const copyRow = (label, text) => STANDALONE ? '' : `<div class="copyrow"><span class="muted" style="min-width:64px">${esc(label)}</span>`
   + `<span class="code">${esc(text)}</span><button class="btn small" data-copy="${esc(text)}">copy</button></div>`;
 
 function csvCell(v) {

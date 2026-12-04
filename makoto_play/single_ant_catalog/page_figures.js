@@ -3,7 +3,7 @@
 const FIGS = D.figures || [];
 const FBY = Object.fromEntries(FIGS.map(f => [f.id, f]));
 const FIG_NOTE = 'Quick looks made during the experiments, not final results. Each names its measure; movement or rest of a tag is not sleep.';
-const figUrl = f => (D.meta.link_base || '') + f.path;
+const figUrl = f => (D.images || {})[f.path] || (D.meta.link_base || '') + f.path;
 const figsOfRound = rid => FIGS.filter(f => f.rounds.includes(rid));
 const figsOfBlock = bkey => FIGS.filter(f => f.blocks.includes(bkey));
 const wholeRoundFigs = rid => figsOfRound(rid).filter(f => !f.blocks.length);
@@ -65,6 +65,10 @@ function showFigure() {
   img.alt = f.title;
   img.src = figUrl(f);
   $('#vopen').href = figUrl(f);
+  if (STANDALONE) {                                    // a browser does not open an embedded image in a new tab
+    $('#vopen').download = f.path.split('/').pop();
+    $('#vopen').textContent = 'Save the figure';
+  }
   $('#vcount').textContent = `${V.i + 1} / ${V.list.length}`;
   $('#vprev').disabled = V.i === 0;
   $('#vnext').disabled = V.i === V.list.length - 1;

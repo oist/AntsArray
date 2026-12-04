@@ -141,6 +141,16 @@ Shortcut tags in `blocks.tsv`: `baseline`, `ld_dd`, `pert_before`, `pert_during`
    row to `rest_series.tsv` once the round's blocks are in an hourly rest series.
 5. Run the build. Check the README cross-check in the log, then open the page.
 
+## A copy for people without access to the bucket
+
+```bash
+python makoto_play/single_ant_catalog/package_page.py --page Z:/ReiterU/Ants/basler/single_ants/_records/index.html --out single_ant_catalog.html
+```
+
+This writes one HTML file (about 10 MB) that opens anywhere, with every figure inside. Server paths are removed, and
+the record files named as sources are not included, so they are shown as text. The published page is only read. The
+copy does not update itself: make a new one after a rebuild.
+
 ## Tests
 
 ```bash
