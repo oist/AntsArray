@@ -3,9 +3,9 @@
 //   node makoto_play/single_ant_catalog/e2e_page.mjs <index.html> <out_dir> [chrome.exe]
 //
 // Drives the page through the DevTools protocol (Node built-ins only: fetch, WebSocket), clicks
-// through the three layers, the layer switches, a shortcut, the search, the hash links, the
-// frame/clock converter and the CSV export, fails on any page error, and saves screenshots and a
-// log (e2e_log_<stamp>.txt) to <out_dir>.
+// through the three layers, the figures and their viewer, the layer switches, a shortcut, the
+// search, the hash links, the frame/clock converter and the CSV export, fails on any page error,
+// and saves screenshots and a log (e2e_log_<stamp>.txt) to <out_dir>.
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -178,8 +178,97 @@ if (await js(`(D.earlier || []).length > 0`)) {
   await js(`$('details.earlier').open = false`);
 }
 
-// Layers, shortcut, search
+// Figures: cards in the round, block and cup panels, and the viewer over the page
+if (await js(`FIGS.length > 0`)) {
+  const fr = await js(`FIGS.find(f => f.blocks.length).rounds[0]`);
+  await js(`location.hash = '#round' + ${JSON.stringify(fr)}`); await settle();
+  const loaded = () => js(`Promise.all($$('#pbody .figimg img').map(i => { i.loading = 'eager';
+    return i.complete ? i.naturalWidth > 0 : new Promise(r => { i.onload = () => r(true); i.onerror = () => r(false); }); }))`);
+  const rf = await js(`({cards: $$('#pbody .fig').length, want: figsOfRound(${JSON.stringify(fr)}).length, chips: $$('#pbody tr.click .chip').filter(c => /figure/.test(c.textContent)).length})`);
+  check('round panel: one card per figure of the round', rf.cards === rf.want && rf.cards > 0, `${rf.cards} cards, ${rf.chips} block rows with a figure chip`);
+  const imgs = await loaded();
+  check('round panel: every figure file loads', imgs.length > 0 && imgs.every(Boolean), `${imgs.filter(Boolean).length} of ${imgs.length}`);
+  await js(`$('#pbody .figs').scrollIntoView()`); await settle();
+  await shot('11_round_figures');
+  await click('#pbody .fig'); await settle();
+  const v1 = await js(`({open: !$('#viewer').hidden, title: $('#vtitle').textContent, src: $('#vimg').getAttribute('src'), href: $('#vopen').getAttribute('href'),
+    count: $('#vcount').textContent, prevOff: $('#vprev').disabled, hash: location.hash})`);
+  check('a figure card opens the viewer', v1.open && v1.title.length > 0 && v1.src === v1.href && /\.png$/.test(v1.src), `${v1.count}: ${v1.title}`);
+  check('the viewer keeps the panel where it was', v1.hash === `#round${fr}` && v1.prevOff);
+  await js(`new Promise(r => { const i = $('#vimg'); if (i.complete) r(); else i.onload = i.onerror = r; })`); await settle();
+  check('the viewer shows the image', await js(`$('#vimg').naturalWidth > 0 && !$('#vbody').classList.contains('miss')`));
+  await shot('12_viewer');
+  if (rf.cards > 1) {
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}))`); await settle();
+    check('arrow key steps to the next figure', await js(`$('#vcount').textContent.startsWith('2 /') && $('#vtitle').textContent !== ${JSON.stringify(v1.title)}`));
+  }
+  await click('#vzoom'); await settle();
+  check('actual size and back', await js(`$('#viewer').classList.contains('zoom') && $('#vzoom').textContent === 'Fit to window'`));
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))`); await settle();
+  check('Escape closes the viewer and leaves the panel open', await js(`$('#viewer').hidden && document.body.classList.contains('panel-open')`));
+  // Real key presses: the key-up of the Space that opened the viewer must not press its close button.
+  const press = async (key, code, vk, text) => {
+    for (const type of ['keyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', {type, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(text && type === 'keyDown' ? {text} : {})});
+    }
+    await settle();
+  };
+  await js(`$('#pbody .fig').focus()`);
+  await press(' ', 'Space', 32, ' ');
+  check('Space on a focused card opens the viewer, and it stays open', await js(`!$('#viewer').hidden && document.activeElement.id === 'vclose'`));
+  await press('Escape', 'Escape', 27);
+  check('the Escape key closes it and focus goes back to the card', await js(`$('#viewer').hidden && document.activeElement.classList.contains('fig')`));
+  const fb = await js(`(() => { const f = FIGS.find(x => x.blocks.length && x.per_cup); return f ? {r: f.rounds[0], b: f.blocks[0], id: f.id} : null; })()`);
+  if (fb) {
+    await js(`location.hash = ${JSON.stringify(`#round${fb.r}/${fb.b}`)}`); await settle();
+    check('block panel: its figures', await js(`$$('#pbody .fig').some(e => e.dataset.fig === ${JSON.stringify(fb.id)})`));
+    await js(`$('#pbody .figs').scrollIntoView()`); await settle();
+    await shot('13_block_figures');
+    await js(`location.hash = ${JSON.stringify(`#round${fb.r}/${fb.b}/cup12`)}`); await settle();
+    const cf = await js(`({ids: $$('#pbody .fig').map(e => e.dataset.fig), perCup: $$('#pbody .fig').every(e => FBY[e.dataset.fig].per_cup)})`);
+    check('cup panel: only figures that show the cups one by one', cf.ids.includes(fb.id) && cf.perCup, cf.ids.join(', '));
+    await click('#pbody .fig'); await settle();
+    await js(`location.hash = ${JSON.stringify(`#round${fb.r}`)}`); await settle();
+    check('going elsewhere closes the viewer', await js(`$('#viewer').hidden`));
+  }
+}
+
+// Hourly rest strips under the usable-time bars of a cup (rest series of the ArUco tag)
+if (await js(`REST.entries.length > 0 && !!BBY['20261116_b01']`)) {
+  await js(`location.hash = '#round3/cup1'`); await settle();
+  const r1 = await js(`({bars: $$('#pbody .ubar').length, strips: $$('#pbody .rsbar').length, first: $('#pbody .rsbar i').dataset.tip,
+    legend: !!$('#pbody .rslegend') && $('#pbody').textContent.includes('it is not sleep')})`);
+  check('cup panel: one rest strip under each usable-time bar', r1.strips === r1.bars && r1.strips > 0, `${r1.strips} strips, ${r1.bars} bars`);
+  check('rest strip: the hour value of the series (cup 1, ID 34, 11-16 21:00: 44.6 min/h)',
+    r1.first.startsWith('11-16 21:00') && r1.first.includes('rest on the floor 45 min/h'), r1.first.split('\n').join(' | '));
+  check('rest strip: legend and caution', r1.legend);
+  check('rest strip: no warning where the analysis and the catalog name the same ant', await js(`$$('#pbody .rslabel.warn').length === 0`));
+  await js(`$$('#pbody h3').find(h => h.textContent === 'Usable time').scrollIntoView()`); await settle();
+  await shot('14_cup_rest_strips');
+  await js(`location.hash = '#round3/cup36'`); await settle();
+  const r36 = await js(`({marks: $$('#pbody .rsbar .rscut').map(m => m.textContent + ' ' + m.dataset.tip.split(String.fromCharCode(10))[0]),
+    labels: $$('#pbody .rslabel').map(l => l.textContent)})`);
+  check('rest strip: the estimated death of cup 36 (ID 17, last walk 11-18 01:36)',
+    r36.marks.length === 1 && r36.marks[0].startsWith('×') && r36.marks[0].includes('last walk 11-18 01:36'), r36.marks.join(' | '));
+  check('rest strip: the replacement ant of cup 36 gets its own strip', r36.labels.some(l => l.includes('ID 40')), r36.labels.join(' | '));
+  await js(`$$('#pbody h3').find(h => h.textContent === 'Usable time').scrollIntoView()`); await settle();
+  await shot('15_cup36_estimate');
+}
+if (await js(`REST.entries.length > 0 && !!BBY['20261126_b01']`)) {
+  await js(`location.hash = '#round4/cup1'`); await settle();
+  check('rest strip: a block the series does not cover says so', await js(`$$('#pbody .rsnone').some(x => x.textContent.includes('not computed'))`));
+}
+if (await js(`REST.entries.length > 0 && !!BBY['20261029_b01']`)) {
+  await js(`location.hash = '#round1/cup5'`); await settle();
+  check('rest strip: a cup left out of the analysis says so, with no legend',
+    await js(`$$('#pbody .rsnone').some(x => x.textContent.includes('not in the analysis')) && !$('#pbody .rslegend')`));
+  await js(`location.hash = '#round1/cup1'`); await settle();
+  check('rest strip: an ant the catalog does not list is flagged', await js(`$$('#pbody .rslabel.warn').some(x => x.textContent.includes('the catalog lists no ant here'))`));
+}
+
+// Layers, shortcut, search (over the whole period: the timeline keeps the zoom of the round opened last)
 await js(`location.hash = ''`); await settle();
+await click('#tlall'); await settle();
 await js(`(() => { for (const k of ['incid', 'proc']) { const i = $('[data-layer="' + k + '"]'); i.checked = true; i.dispatchEvent(new Event('change', {bubbles: true})); } })()`);
 await settle();
 const lay = await js(`({marks: $$('#tl .tl-ev circle').length, strips: $$('#tl rect[data-tip*="ArUco"]').length})`);

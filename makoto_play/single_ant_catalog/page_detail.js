@@ -141,6 +141,7 @@ function blockView(sel) {
     ${b.note ? `<p>${esc(b.note)}</p>` : ''}${srcLine(b.source)}
     ${exclusionLines(b)}${noVideoLines(b)}
     <h3>Recording</h3>${blockFacts(b)}
+    ${blockFigures(b)}
     <h3>Events in this block</h3>${eventList(eventsOfBlock(b), b.key)}
     <h3>Cups in this block</h3>${censusNote(b)}${cupMap(r, {mode: 'state', block: b, sel: sel.c})}
     ${stateLegend(r.cups.map(c => cupWorst(b, c.cup)))}
@@ -180,7 +181,7 @@ function usableBars(bs, cup) {
     const bar = segs.map(s => `<i class="st-${s.state}" style="width:${(100 * (s.b - s.a) / span).toFixed(3)}%"`
       + `${tipAttr(`${STATE_LABEL[s.state]}\n${fmt(s.a, 'short')} – ${fmt(s.b, 'short')}`)}></i>`).join('');
     return `<div style="font-size:12.5px;margin-top:6px"><a${goAttr({r: b.round, b: b.key, c: cup})}>${esc(b.block)}</a>
-      <span class="muted">${fmt(b.t0, 'short')} → ${fmt(b.t1, 'short')}</span></div><div class="ubar">${bar}</div>`;
+      <span class="muted">${fmt(b.t0, 'short')} → ${fmt(b.t1, 'short')}</span></div><div class="ubar">${bar}</div>${restStrip(b, cup)}`;
   }).join('');
 }
 
@@ -208,7 +209,8 @@ function cupView(sel) {
     <table><thead><tr><th>Block</th><th>Tag</th><th>Ant's colony</th><th${tipAttr('Group of the ant: by its cup, or after a move by its cup before')}>Group</th>
       <th>Tag census</th><th>In the cup</th><th>Came from</th></tr></thead>
       <tbody>${occRows(r, bs, sel.c)}</tbody></table>
-    <h3>Usable time</h3>${usableBars(bs, sel.c)}${stateLegend(bs.flatMap(b => cupSegments(b, sel.c).map(s => s.state)))}
+    <h3>Usable time</h3>${usableBars(bs, sel.c)}${stateLegend(bs.flatMap(b => cupSegments(b, sel.c).map(s => s.state)))}${restLegend(bs, sel.c)}
+    ${cupFigures(sel)}
     <h3>Events for this cup</h3>${eventList(EVENTS.filter(e => e.round === r.round && e.cups !== 'all' && touches(e, sel.c)), sel.b)}
     <div class="usebox"><h3>Use this data</h3>
       <p><b>Identify an ant by:</b> ${esc(r.match_rule)}. In this cup:</p><ul>${cupKeys(bs, sel.c) || '<li class="muted">no tag census</li>'}</ul>

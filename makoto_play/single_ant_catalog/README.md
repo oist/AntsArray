@@ -8,8 +8,12 @@ JST.
 ## Using the catalog
 
 Open a round, then a recording block and cup to see who occupied the cup and when. Turn on
-**sources** in the details panel to find the record behind an annotation. Before selecting
-frames for analysis, check **Leave out** on the block and **Usable time** for the cup.
+**sources** in the details panel to find the record behind an annotation. **Figures** in a panel
+are quick looks made during the experiments (activity, rest, comparisons): click one to enlarge
+it, step through the others with the arrow keys, and read its measure before using it. In a
+cup's panel, the purple strip under each usable-time bar is the ant's rest per hour from the tag;
+its × and ○ marks are estimates, not records. Before selecting frames for analysis, check
+**Leave out** on the block and **Usable time** for the cup.
 The `ants.csv` download has one row per occupancy record within a block. Use the round's
 matching rule and the row's `basis` to follow an ant across blocks.
 
@@ -74,6 +78,8 @@ python makoto_play/single_ant_catalog/build_catalog.py \
 | `events.tsv` | event | start, end, time note, round, block, kind, cups, description, exclude flag, source |
 | `statuses.tsv` | status used in an ant table | what it means for the cup: `ok`, `weak` (use with care), `notag` (identify by cup) or `mixed` (another cup's ant in the cup); its meaning and source |
 | `earlier.tsv` | earlier test folder | label, what the records say about it, source |
+| `figures.tsv` | figure (optional table) | round, block, path of the image, title, what it shows, its measure, `per_cup`, date made, source |
+| `rest_series.tsv` | view of an hourly rest series (optional table) | folder below `_records`, view (for example `round3`), source |
 
 Every row has a `source` (README section and row, or file). A value that no record gives stays
 empty and the page says *not recorded*.
@@ -88,6 +94,26 @@ The ant table of a block (`blocks.tsv`, column `cup_ids`) comes in one of two fo
   cup history workbook (`.xlsx`, sheet "by cup") is read in this form.
 
 Every `status` in an ant table must have a row in `statuses.tsv`, or the build stops.
+
+A figure (`figures.tsv`) is a `.png` below `_records` (`path`, with its folder, spelled exactly
+as the file is) that already exists: the build stops when the file is missing. `round` and
+`block` may each name several, separated by `;`. No `block` makes it a figure of the whole round;
+a figure of two rounds is shown in both. `measure` says what is plotted (for example "moving
+seconds per minute" or "rest on the floor in minutes per hour"), because the figures do not all
+use the same one. `per_cup` = 1 when the figure shows every cup on its own; such a figure is also
+offered in the panel of each cup. The page shows the image itself, so it must stay next to `index.html`.
+
+A row of `rest_series.tsv` puts one view of an hourly rest series on the page: the build reads
+`<folder>/series_<view>_hourly.tsv` and the view's ants in `<folder>/series_ants.tsv` (the output
+of the rest analysis, for example `rest_series_20261127/`) into the page. A cup's panel then shows,
+under each usable-time bar, the rest of the cup's ant per clock hour (rest on the floor, minutes
+per hour), grey where an hour is not used (hover for why) and the analysis's estimated cut-off (×
+dead, ○ tag not read to the end). The strips never change the usable time, which comes from the
+records only. A block the series does not cover says "not computed"; a label warns where the
+analysis took a tag ID the catalog does not list for that cup. Only views with one row per cup
+belong here: a view that follows ants across cups (`cup_last` differs from `cup`) stops the build,
+as do an unknown block or cut-off reason. After a new block is analysed, rerun the analysis
+(see the series README), point the row at the new folder, and rebuild.
 
 Event kinds: `setup` (ants placed in the cups), `manipulation`, `housing` (covers, lids; moves no
 ant), `light`, `death`, `weak` (moves far less than normal, alive), `stopped` (stops moving or is
@@ -111,7 +137,9 @@ Shortcut tags in `blocks.tsv`: `baseline`, `ld_dd`, `pert_before`, `pert_during`
    block after the ants changed cups, with columns `cup_before`, `cup_after`, `tag_id`).
 3. Add the groups to `groups.tsv`, a `lights.tsv` row if the light regime changed, the events to
    `events.tsv`, and a `statuses.tsv` row for any new status in the ant table.
-4. Run the build. Check the README cross-check in the log, then open the page.
+4. Add a row to `figures.tsv` for each quick-look figure in the round's records folder, and a
+   row to `rest_series.tsv` once the round's blocks are in an hourly rest series.
+5. Run the build. Check the README cross-check in the log, then open the page.
 
 ## Tests
 
@@ -121,6 +149,7 @@ node makoto_play/single_ant_catalog/e2e_page.mjs <index.html> <out_dir>
 ```
 
 `e2e_page.mjs` opens the page from `file://` in headless Chrome (Node built-ins only), clicks
-through the three layers, the layer switches, a shortcut, the search, the hash links, the
-frame/clock converter and the CSV export, checks cup states and leave-out frames of each round and
-the Earlier tests section, fails on any page error, and saves screenshots and a log.
+through the three layers, the figures and their viewer, the hourly rest strips, the layer
+switches, a shortcut, the search, the hash links, the frame/clock converter and the CSV export, checks cup states and
+leave-out frames of each round and the Earlier tests section, fails on any page error (a figure
+file that does not load is one), and saves screenshots and a log.

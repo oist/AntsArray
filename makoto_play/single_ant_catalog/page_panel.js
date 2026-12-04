@@ -81,7 +81,7 @@ function recordingsTable(bs) {
     return `<tr class="click"${goAttr({r: b.round, b: b.key})}><td><b>${esc(b.block)}</b><div class="muted">${esc(b.phase)}</div></td>
       <td class="num nw">${fmt(b.t0, 'short')} →<br>${fmt(b.t1, 'short')}<div class="muted">${h == null ? '' : h.toFixed(1) + ' h'}</div></td>
       <td>${statusChip(f.aruco_status)}</td><td>${statusChip(f.sleap_status)}</td>
-      <td>${flags ? `<span class="chip crit">${flags} to leave out</span>` : ''}${gaps ? `<span class="chip warn">no video for some cups</span>` : ''}</td></tr>`;
+      <td>${flags ? `<span class="chip crit">${flags} to leave out</span>` : ''}${gaps ? `<span class="chip warn">no video for some cups</span>` : ''}${figChip(b)}</td></tr>`;
   }).join('');
   return `<table><thead><tr><th>Block</th><th>Recorded (cam01 clock)</th><th>ArUco</th><th>SLEAP</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
 }
@@ -123,5 +123,5 @@ function roundView(sel) {
     <p>${esc(r.purpose)}</p>${srcLine(r.source)}
     <h3>What was done</h3><ol class="notes">${r.notes.map(n => `<li>${esc(n.text)}${srcLine(n.source)}</li>`).join('')}</ol>
     <h3>Recordings</h3>${recordingsTable(bs)}
-    ${groupingsHtml(r)}${roundUseBox(r, bs)}`;
+    ${roundFigures(r)}${groupingsHtml(r)}${roundUseBox(r, bs)}`;
 }

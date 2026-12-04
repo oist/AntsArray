@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-JS_FILES = ["page_core.js", "page_timeline.js", "page_panel.js", "page_detail.js", "page_main.js"]
+JS_FILES = ["page_core.js", "page_timeline.js", "page_panel.js", "page_figures.js", "page_hourly.js", "page_detail.js", "page_main.js"]
 
 
 def data_json(data):

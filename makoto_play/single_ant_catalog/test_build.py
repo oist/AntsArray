@@ -90,6 +90,152 @@ def test_a_status_without_a_meaning_stops_the_build(tmp_path, capsys):
     assert not out.exists()
 
 
+FIGURE_ROWS = [
+    ["F1", "9", "20261118/block01", "round9/aruco/activity.png", "Activity per cup", "One row per cup.",
+     "moving seconds per minute", "1", "2026-11-19", "round9/README.md: Files"],
+    ["F2", "9", "", "round9/actogram.png", "Actogram", "Pooled per role.", "moving, % of seen time", "0",
+     "2026-11-20", "round9/README.md: Files"],
+]
+
+
+def add_figures(records, rows=FIGURE_ROWS, files=("round9/aruco/activity.png", "round9/actogram.png")):
+    from records import FIGURE_COLUMNS
+    tsv(records / "catalog" / "figures.tsv", FIGURE_COLUMNS, rows)
+    for rel in files:
+        (records / rel).parent.mkdir(parents=True, exist_ok=True)
+        (records / rel).write_bytes(b"\x89PNG\r\n\x1a\n")
+
+
+def build(tmp_path, records, root, *extra):
+    out = tmp_path / "out" / "index.html"
+    B.main(["--records", str(records), "--root", str(root), "--out", str(out), "--cache", str(tmp_path / "c.json"), *extra])
+    html = out.read_text(encoding="utf-8")
+    return json.loads(html.split('<script type="application/json" id="data">')[1].split("</script>")[0])
+
+
+def test_a_page_without_a_figures_table_has_no_figures(tmp_path):
+    records, root = tree(tmp_path)
+    assert build(tmp_path, records, root)["figures"] == []
+
+
+def test_figures_reach_the_page_with_their_block_keys(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_figures(records)
+    data = build(tmp_path, records, root)
+    assert [(f["id"], f["rounds"], f["blocks"], f["per_cup"]) for f in data["figures"]] == [
+        ("F1", ["9"], ["20261118_b01"], True), ("F2", ["9"], [], False)]
+    assert data["figures"][0]["path"] == "round9/aruco/activity.png"
+    out = capsys.readouterr().out
+    assert "2 figures)" in out
+    # the round README, the ant table and the layout sheet, and now the two figure files
+    assert "record links: 5 checked, 0 missing" in out
+
+
+def test_a_figure_without_its_file_stops_the_build(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_figures(records, files=("round9/aruco/activity.png",))
+    out = tmp_path / "out" / "index.html"
+    with pytest.raises(SystemExit):
+        B.main(["--records", str(records), "--root", str(root), "--out", str(out), "--cache", str(tmp_path / "c.json")])
+    assert "figures.tsv: file not found for ['F2: round9/actogram.png']" in capsys.readouterr().out
+    assert not out.exists()
+
+
+def test_a_figure_path_must_be_spelled_as_the_file_is(tmp_path, capsys):
+    """A Windows drive finds Actogram.png for actogram.png; the bucket's Linux mount does not."""
+    records, root = tree(tmp_path)
+    rows = [FIGURE_ROWS[0], [*FIGURE_ROWS[1][:3], "round9/Actogram.png", *FIGURE_ROWS[1][4:]]]
+    add_figures(records, rows)
+    with pytest.raises(SystemExit):
+        build(tmp_path, records, root)
+    assert "file not found for ['F2: round9/Actogram.png']" in capsys.readouterr().out
+
+
+def test_figures_of_a_round_that_is_not_built_are_dropped_and_not_looked_for(tmp_path):
+    records, root = tree(tmp_path)
+    cat = records / "catalog"
+    header = ["round", "label", "records_dir", "layout", "census", "purpose", "manipulations", "match_rule", "source"]
+    row9 = ["9", "Round 9", "round9", "layout.xlsx", "per_block", "test round", "none", "round + cup + tag ID",
+            "round9/README.md"]
+    tsv(cat / "rounds.tsv", header, [row9, ["10", "Round 10", *row9[2:]]])
+    other = ["F3", "10", "", "round10/missing.png", "Other round", "x", "y", "0", "2026-11-20", "round9/README.md"]
+    both = ["F4", "9;10", "", "round10/missing_too.png", "Both rounds", "x", "y", "0", "2026-11-20", "round9/README.md"]
+    add_figures(records, [*FIGURE_ROWS, other, both])
+    data = build(tmp_path, records, root, "--rounds", "9")
+    assert [f["id"] for f in data["figures"]] == ["F1", "F2"]
+    with pytest.raises(SystemExit):          # with every round built, the files of F3 and F4 are missed
+        build(tmp_path, records, root)
+
+
+def add_rest_series(records):
+    from hourly import TABLE_COLUMNS
+    from test_hourly import ANT_HEADER, HOURLY_HEADER, ant, hour
+    tsv(records / "catalog" / "rest_series.tsv", TABLE_COLUMNS, [["rest_x", "round9", "rest_x/README.md"]])
+    tsv(records / "rest_x" / "series_ants.tsv", ANT_HEADER,
+        [ant("cup 1 ID 11", "1", "11", "20261118_b01", view="round9"),
+         ant("cup 2 ID 12", "2", "12", "20261118_b01", "2026-11-18 10:30", "tag not read to the end", view="round9")])
+    tsv(records / "rest_x" / "series_round9_hourly.tsv", HOURLY_HEADER,
+        [hour("cup 1 ID 11", "1", "11", "2026-11-18 09:00", view="round9"),
+         hour("cup 2 ID 12", "2", "12", "2026-11-18 09:00", view="round9")])
+    (records / "rest_x" / "README.md").write_text("x", encoding="utf-8")
+
+
+def test_without_a_rest_series_table_the_page_has_no_strips(tmp_path):
+    records, root = tree(tmp_path)
+    assert build(tmp_path, records, root)["rest"] == {"views": [], "entries": []}
+
+
+def test_the_rest_series_reaches_the_page(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_rest_series(records)
+    rest = build(tmp_path, records, root)["rest"]
+    assert rest["views"] == [{"folder": "rest_x", "view": "round9", "source": "rest_x/README.md", "blocks": ["20261118_b01"]}]
+    assert [(e["cup"], e["tag_id"], e["flags"], e["rest"]) for e in rest["entries"]] == [(1, "11", "u", [45]), (2, "12", "u", [45])]
+    assert rest["entries"][1]["cut"]["kind"] == "not_read"
+    assert "rest series: 1 view, 2 ants, 2 ant-hours" in capsys.readouterr().out
+
+
+def test_the_source_of_a_rest_series_is_link_checked(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_rest_series(records)
+    (records / "rest_x" / "README.md").unlink()
+    build(tmp_path, records, root)
+    assert "1 missing: ['rest_x/README.md']" in capsys.readouterr().out
+
+
+def test_a_page_of_other_rounds_gets_no_strips(tmp_path):
+    records, root = tree(tmp_path)
+    cat = records / "catalog"
+    header = ["round", "label", "records_dir", "layout", "census", "purpose", "manipulations", "match_rule", "source"]
+    row9 = ["9", "Round 9", "round9", "layout.xlsx", "per_block", "test round", "none", "round + cup + tag ID",
+            "round9/README.md"]
+    tsv(cat / "rounds.tsv", header, [row9, ["10", "Round 10", *row9[2:]]])
+    add_rest_series(records)
+    assert build(tmp_path, records, root, "--rounds", "10")["rest"] == {"views": [], "entries": []}
+
+
+def test_a_rest_series_naming_a_block_the_catalog_lacks_stops_the_build(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_rest_series(records)
+    p = records / "rest_x" / "series_ants.tsv"
+    p.write_text(p.read_text(encoding="utf-8").replace("20261118_b01", "20261118_b01,20261119_b01"), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        build(tmp_path, records, root)
+    assert "unknown block ['20261119_b01']" in capsys.readouterr().out
+
+
+def test_a_mock_of_some_rounds_keeps_only_figures_of_those_rounds():
+    figures = [{"id": "F1", "rounds": ["3"]}, {"id": "F2", "rounds": ["3", "4"]}, {"id": "F3", "rounds": ["4"]}]
+    assert [f["id"] for f in B.figures_of(figures, lambda rid: rid == "3")] == ["F1"]
+    assert [f["id"] for f in B.figures_of(figures, lambda rid: True)] == ["F1", "F2", "F3"]
+
+
+def test_figure_sources_are_among_the_checked_links():
+    data = {"rounds": [], "blocks": [], "events": [], "lights": [],
+            "figures": [{"path": "round3/aruco/a.png", "source": "round3/README.md: Files"}]}
+    assert B.record_links(data) == ["round3/README.md", "round3/aruco/a.png"]
+
+
 def test_record_links_need_a_folder():
     data = {"rounds": [{"source": "round3/README.md: Files (cup_tag_ids_x.tsv)"}],
             "blocks": [{"facts": {"model": "a/b.npz"}, "hmats": "round2/h.npz"}], "events": [],

@@ -182,6 +182,7 @@ function renderPanel(sel) {
 
 function route() {
   const sel = parseHash();
+  closeFigure();
   S.sel = sel;
   $('#tip').hidden = true;
   if (sel) {
@@ -204,6 +205,8 @@ function route() {
 /* ---------- events ---------- */
 function onClick(ev) {
   const t = ev.target;
+  const fig = t.closest('[data-fig]');
+  if (fig && !t.closest('a')) { openFigure(fig.dataset.fig, $$('[data-fig]', fig.closest('.figs')).map(e => e.dataset.fig)); return; }
   const sc = t.closest('[data-sc]');
   if (sc) { S.shortcut = S.shortcut === sc.dataset.sc ? null : sc.dataset.sc; renderShortcuts(); renderCards(); renderTimeline(); return; }
   const cp = t.closest('[data-copy]');
@@ -230,12 +233,13 @@ function onClick(ev) {
 }
 
 function onKey(ev) {
+  if (!$('#viewer').hidden) { viewerKey(ev); return; }
   if (ev.key === 'Escape') {
     if (!$('#qres').hidden) { $('#qres').hidden = true; return; }
     if (S.sel) location.hash = '';
     return;
   }
-  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[data-go],[data-act]') && ev.target.tagName !== 'BUTTON') {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[data-go],[data-act],[data-fig]') && ev.target.tagName !== 'BUTTON') {
     ev.preventDefault();
     ev.target.dispatchEvent(new MouseEvent('click', {bubbles: true}));
   }
@@ -267,6 +271,7 @@ function initTheme() {
 function init() {
   S.view = axisSpan();
   initTheme();
+  initViewer();
   renderShortcuts(); renderLayers(); renderFoot(); renderEarlier();
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onKey);

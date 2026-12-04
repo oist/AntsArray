@@ -6,8 +6,8 @@
         --out     Z:/ReiterU/Ants/basler/single_ants/_records/index.html
 
 Inputs: the curated tables in ``<records>/catalog/`` (rounds, round_notes, blocks, groups,
-lights, events, statuses, earlier), the round records they point to (layout .xlsx, ant tables,
-moves tables, README.md), per block the camera sidecars (head only), the session log and the
+lights, events, statuses, earlier, figures, rest_series), the round records they point to (layout
+.xlsx, ant tables, moves tables, README.md, the figures, the hourly rest series), per block the camera sidecars (head only), the session log and the
 file names in ``data/``, and for the earlier tests the video names and small tables. No video,
 .h5 or .slp is opened. Every run logs to ``<catalog>/logs/``.
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -25,10 +26,11 @@ from pathlib import Path
 from ants import occupants
 from crosscheck import block_checks
 from earlier import same_recordings, scan_earlier
+from hourly import EMPTY, load_rest_series, rest_of
 from page import write_page
 from records import (EVENT_KINDS, N_CUPS, RecordError, block_key, check_groups, check_rounds, layout_path,
-                     load_earlier, load_events, load_groups, load_layout, load_lights, load_statuses,
-                     read_tsv)
+                     load_earlier, load_events, load_figures, load_groups, load_layout, load_lights,
+                     load_statuses, read_tsv)
 from scan import JST, scan_block
 
 HERE = Path(__file__).resolve().parent
@@ -77,6 +79,9 @@ def load_catalog(catalog_dir, only_rounds=None):
     groups = load_groups(d / "groups.tsv")
     check_groups(groups)
     notes = read_tsv(d / "round_notes.tsv")
+    figures = []
+    if (d / "figures.tsv").is_file():
+        figures = load_figures(d / "figures.tsv", set(all_rounds), {b["block"]: b["round"] for b in all_blocks})
     keep = (lambda rid: rid in only_rounds) if only_rounds else (lambda rid: True)
     return {
         "rounds": {k: v for k, v in all_rounds.items() if keep(k)},
@@ -87,7 +92,32 @@ def load_catalog(catalog_dir, only_rounds=None):
         "events": [e for e in events if keep(e["round"])],
         "statuses": load_statuses(d / "statuses.tsv"),
         "earlier": load_earlier(d / "earlier.tsv") if (d / "earlier.tsv").is_file() else [],
+        "figures": figures_of(figures, keep),
+        "all_block_keys": {block_key(b["block"]) for b in all_blocks},
     }
+
+
+def figures_of(figures, keep):
+    """The figures whose rounds are all kept (a figure of two rounds is not shown for one alone)."""
+    return [f for f in figures if all(keep(rid) for rid in f["rounds"])]
+
+
+def spelled_file(root, rel):
+    """True when ``rel`` is a file below ``root`` under exactly this spelling. A Windows drive
+    ignores the case of a name; the bucket's Linux mount, where others open the page, does not."""
+    here = Path(root)
+    for part in rel.split("/"):
+        if not here.is_dir() or part not in os.listdir(here):
+            return False
+        here = here / part
+    return here.is_file()
+
+
+def check_figures(figures, records):
+    """Every figure of figures.tsv must be a file below ``records``: the page shows it as an image."""
+    missing = [f"{f['id']}: {f['path']}" for f in figures if not spelled_file(records, f["path"])]
+    if missing:
+        raise RecordError(f"figures.tsv: file not found for {missing}")
 
 
 def fingerprint(block_dir):
@@ -189,8 +219,9 @@ def record_links(data):
         elif isinstance(x, str):
             texts.append(x)
 
-    for key in ("rounds", "blocks", "events", "lights"):
-        walk(data[key])
+    for key in ("rounds", "blocks", "events", "lights", "figures"):
+        walk(data.get(key, []))
+    walk(data.get("rest", {}).get("views", []))      # not the entries: long arrays without paths
     return sorted({re.sub(r"^_records/", "", m.group(0)) for t in texts for m in RECORD_LINK.finditer(t)})
 
 
@@ -238,6 +269,18 @@ def order_key(block, facts):
     return (m.group(1), int(m.group(2)), t, block) if m else ("99999999", 0, t, block)
 
 
+def load_rest(catalog, records, all_keys, kept_keys):
+    """The hourly rest series named in rest_series.tsv (optional), cut to the blocks on this page."""
+    table = Path(catalog) / "rest_series.tsv"
+    if not table.is_file():
+        return EMPTY
+    rest = rest_of(load_rest_series(table, records, all_keys), kept_keys)
+    n_views, n_ants = len(rest["views"]), len(rest["entries"])
+    print(f"rest series: {n_views} view{'s' * (n_views != 1)}, {n_ants} ant{'s' * (n_ants != 1)}, "
+          f"{sum(e['flags'].count('u') for e in rest['entries'])} ant-hours")
+    return rest
+
+
 def round_groups(groups, rid):
     by_grouping = {}
     for g in groups:
@@ -268,7 +311,10 @@ def assemble(args):
     only = set(args.rounds.split(",")) if args.rounds else None
     cat = load_catalog(catalog, only)
     print(f"curated tables: {catalog}  ({len(cat['rounds'])} rounds, {len(cat['blocks'])} blocks, "
-          f"{len(cat['events'])} events, {len(cat['earlier'])} earlier tests)")
+          f"{len(cat['events'])} events, {len(cat['earlier'])} earlier tests, {len(cat['figures'])} figures)")
+    check_figures(cat["figures"], args.records)
+    # before the slow block scan, so that a bad series stops the build at once
+    rest = load_rest(catalog, args.records, cat["all_block_keys"], {block_key(b["block"]) for b in cat["blocks"]})
     facts = scan_all(cat["blocks"], args.root, Path(args.cache), args.force)
     out_blocks, out_rounds, out_occ = [], [], []
     for rid, r in cat["rounds"].items():
@@ -292,7 +338,8 @@ def assemble(args):
                  "single_ants_bucket": BUCKET_PREFIX, "single_ants_win": WIN_PREFIX,
                  "link_base": args.link_base},
         "kinds": EVENT_KINDS, "statuses": cat["statuses"], "rounds": out_rounds, "blocks": out_blocks,
-        "events": cat["events"], "lights": cat["lights"], "occupants": out_occ,
+        "events": cat["events"], "lights": cat["lights"], "occupants": out_occ, "figures": cat["figures"],
+        "rest": rest,
         "earlier": earlier, "same_recordings": same_recordings([e["facts"] for e in earlier if e["facts"]]),
     }
 

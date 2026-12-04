@@ -1,7 +1,7 @@
 """Curated tables of the single-ant catalog and the per-round record files they point to.
 
 Curated (``_records/catalog/``): rounds.tsv, round_notes.tsv, blocks.tsv, groups.tsv,
-lights.tsv, events.tsv, statuses.tsv, earlier.tsv. Record files (``_records/<round>/``): the
+lights.tsv, events.tsv, statuses.tsv, earlier.tsv, figures.tsv. Record files (``_records/<round>/``): the
 layout ``.xlsx`` and the ant table of the round, either a tag census per block
 (``cup_tag_ids_<date>.tsv``, census ``per_block``) or one table for the whole round with one row
 per stay of an ant in a cup and the times it entered and left (census ``stays``), and for a block
@@ -35,6 +35,11 @@ EVENT_KINDS = {
 }
 EVENT_COLUMNS = ["id", "start", "end", "time_note", "round", "block", "kind", "cups",
                  "description", "exclude", "source"]
+FIGURE_COLUMNS = ["id", "round", "block", "path", "title", "shows", "measure", "per_cup", "made", "source"]
+FIGURE_REQUIRED = ("id", "round", "path", "title", "shows", "measure", "made", "source")
+# A .png below _records: at least one folder, no '..', no leading '/', no drive, scheme or backslash
+# (.png is the one image type the page's record links know, see RECORD_LINK in build_catalog.py).
+FIGURE_PATH = re.compile(r"(\w[\w.-]*/)+\w[\w.-]*\.png")
 TIME_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M")
 N_CUPS = 41
 # What a cup's ant-table status means for its use. "mixed": another cup's ant is in the cup.
@@ -119,6 +124,59 @@ def load_events(path, rounds, blocks):
     if len(ids) != len(set(ids)):
         raise RecordError(f"{Path(path).name}: duplicate event ids")
     return events
+
+
+def _figure(row, rounds, block_rounds, where):
+    """One checked row of figures.tsv in the form the page uses."""
+    for col in FIGURE_REQUIRED:
+        if not row[col]:
+            raise RecordError(f"{where}: no {col}")
+    of_rounds = row["round"].split(";")
+    unknown = [r for r in of_rounds if r not in rounds]
+    if unknown:
+        raise RecordError(f"{where}: unknown round {unknown}")
+    of_blocks = [b for b in row["block"].split(";") if b]
+    for what, names in (("round", of_rounds), ("block", of_blocks)):
+        if len(set(names)) != len(names):
+            raise RecordError(f"{where}: names a {what} twice")
+    for b in of_blocks:
+        if b not in block_rounds:
+            raise RecordError(f"{where}: unknown block {b!r}")
+        if block_rounds[b] not in of_rounds:
+            raise RecordError(f"{where}: {b} is not a block of round {row['round']}")
+    if not FIGURE_PATH.fullmatch(row["path"]):
+        raise RecordError(f"{where}: bad path {row['path']!r} (want folder/file.png, relative to _records)")
+    if row["per_cup"] not in ("0", "1"):
+        raise RecordError(f"{where}: per_cup must be 0 or 1")
+    try:
+        written = datetime.strptime(row["made"], "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError as exc:
+        raise RecordError(f"{where}: bad date {row['made']!r} (want YYYY-MM-DD)") from exc
+    if written != row["made"]:
+        raise RecordError(f"{where}: bad date {row['made']!r} (want YYYY-MM-DD)")
+    return {"id": row["id"], "rounds": of_rounds, "blocks": [block_key(b) for b in of_blocks],
+            "path": row["path"], "title": row["title"], "shows": row["shows"], "measure": row["measure"],
+            "per_cup": row["per_cup"] == "1", "made": row["made"], "source": row["source"]}
+
+
+def load_figures(path, rounds, block_rounds):
+    """figures.tsv: the quick-look figures the page shows for a round or a block.
+
+    ``round`` and ``block`` may each name several, separated by ';'. No block = a figure of the
+    whole round. ``block_rounds`` maps every block of blocks.tsv to its round. ``per_cup`` = 1
+    when the figure shows every cup on its own (it is then offered in the cup's panel too).
+    """
+    figures = []
+    for i, row in enumerate(read_tsv(path), start=2):
+        where = f"{Path(path).name} line {i} ({row.get('id')})"
+        missing = [c for c in FIGURE_COLUMNS if c not in row]
+        if missing:
+            raise RecordError(f"{where}: missing columns {missing}")
+        figures.append(_figure(row, rounds, block_rounds, where))
+    ids = [f["id"] for f in figures]
+    if len(ids) != len(set(ids)):
+        raise RecordError(f"{Path(path).name}: duplicate figure ids")
+    return figures
 
 
 def load_lights(path):

@@ -57,6 +57,18 @@
   </div>
   <div id="pbody" class="pbody"></div>
 </aside>
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="Figure" hidden>
+  <div class="vhead">
+    <div class="vtitle"><b id="vtitle"></b><div id="vsub" class="vsub"></div></div>
+    <button class="btn small" id="vprev" aria-label="Previous figure">&#8592;</button>
+    <span id="vcount" class="muted num"></span>
+    <button class="btn small" id="vnext" aria-label="Next figure">&#8594;</button>
+    <button class="btn small" id="vzoom">Actual size</button>
+    <a class="btn small" id="vopen" target="_blank" rel="noopener">Open the file</a>
+    <button class="btn small" id="vclose" aria-label="Close the figure">&#10005;</button>
+  </div>
+  <div class="vbody" id="vbody"><img id="vimg" alt=""></div>
+</div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <script type="application/json" id="data">__DATA__</script>

@@ -231,6 +231,73 @@ def test_lights_ld_rows_need_on_and_off(tmp_path):
     assert R.load_lights(p)[0]["mode"] == "DD"
 
 
+def figure_row(**kw):
+    base = {"id": "F1", "round": "3", "block": "20261118/block01", "path": "round3/aruco/activity.png",
+            "title": "Activity per cup", "shows": "One row per cup.", "measure": "moving seconds per minute",
+            "per_cup": "1", "made": "2026-11-19", "source": "round3/README.md: Files"}
+    base.update(kw)
+    return "\t".join(base[c] for c in R.FIGURE_COLUMNS)
+
+
+def load_figures(tmp_path, *rows):
+    p = tmp_path / "figures.tsv"
+    p.write_text("\n".join(["\t".join(R.FIGURE_COLUMNS), *rows]) + "\n", encoding="utf-8")
+    return R.load_figures(p, {"3", "4"}, {"20261118/block01": "3", "20261125/block01": "4"})
+
+
+def test_figure_is_parsed(tmp_path):
+    (f,) = load_figures(tmp_path, figure_row())
+    assert f == {"id": "F1", "rounds": ["3"], "blocks": ["20261118_b01"], "path": "round3/aruco/activity.png",
+                 "title": "Activity per cup", "shows": "One row per cup.", "measure": "moving seconds per minute",
+                 "per_cup": True, "made": "2026-11-19", "source": "round3/README.md: Files"}
+
+
+def test_figure_of_a_whole_round_or_of_several_rounds_and_blocks(tmp_path):
+    whole, joined = load_figures(
+        tmp_path, figure_row(block="", per_cup="0"),
+        figure_row(id="F2", round="3;4", block="20261118/block01;20261125/block01"))
+    assert whole["blocks"] == [] and whole["per_cup"] is False
+    assert joined["rounds"] == ["3", "4"] and joined["blocks"] == ["20261118_b01", "20261125_b01"]
+
+
+@pytest.mark.parametrize("bad, msg", [
+    ({"round": "9"}, "unknown round"),
+    ({"round": ""}, "no round"),
+    ({"block": "20261199/block01"}, "unknown block"),
+    ({"block": "20261125/block01"}, "is not a block of round"),
+    ({"path": "activity.png"}, "bad path"),
+    ({"path": "../secret/activity.png"}, "bad path"),
+    ({"path": "/round3/activity.png"}, "bad path"),
+    ({"path": "round3\\activity.png"}, "bad path"),
+    ({"path": "https://example.org/a/activity.png"}, "bad path"),
+    ({"path": "round3/activity.html"}, "bad path"),
+    ({"path": "round3/activity.jpg"}, "bad path"),
+    ({"path": "round3/a/../activity.png"}, "bad path"),
+    ({"round": "3;3"}, "names a round twice"),
+    ({"block": "20261118/block01;20261118/block01"}, "names a block twice"),
+    ({"made": "2026-1-9"}, "bad date"),
+    ({"made": "2026-02-30"}, "bad date"),
+    ({"title": ""}, "no title"),
+    ({"shows": ""}, "no shows"),
+    ({"measure": ""}, "no measure"),
+    ({"source": ""}, "no source"),
+    ({"per_cup": "yes"}, "per_cup must be"),
+    ({"made": "11-19"}, "bad date"),
+])
+def test_bad_figure_rows_are_refused(tmp_path, bad, msg):
+    with pytest.raises(R.RecordError, match=msg):
+        load_figures(tmp_path, figure_row(**bad))
+
+
+def test_duplicate_figure_ids_and_missing_columns_are_refused(tmp_path):
+    with pytest.raises(R.RecordError, match="duplicate figure ids"):
+        load_figures(tmp_path, figure_row(), figure_row())
+    p = tmp_path / "figures.tsv"
+    p.write_text("id\tround\nF1\t3\n", encoding="utf-8")
+    with pytest.raises(R.RecordError, match="missing columns"):
+        R.load_figures(p, {"3"}, {})
+
+
 def test_earlier_table_needs_folder_and_source(tmp_path):
     p = tmp_path / "earlier.tsv"
     p.write_text("folder\tlabel\tnote\tsource\ntest_1\tT\tnote\tmanifest\n", encoding="utf-8")
