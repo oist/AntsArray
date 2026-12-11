@@ -41,6 +41,23 @@ def test_layout_then_exchange_then_carry(tmp_path):
     assert later["cup_colony"] == "#14"
 
 
+def test_the_first_block_with_a_census_takes_the_layout_sheet(tmp_path):
+    # Round 5: the test run comes first and has no tag census; the next block is the round's first census.
+    b2 = census(tmp_path, "b2.tsv", [["1", "mixed", "forager", "23", "ok", "", ""]])
+    rows = ants.occupants([{"key": "b1", "cup_ids": "", "moves": ""}, {"key": "b2", "cup_ids": b2, "moves": ""}],
+                          LAYOUT, tmp_path, {})
+    occ = by(rows, "b2", 1, "23")
+    assert occ["basis"] == "layout sheet" and occ["ant_colony"] == "#14"
+
+
+def test_a_gap_after_the_first_census_does_not_bring_back_the_layout_sheet(tmp_path):
+    b1 = census(tmp_path, "b1.tsv", [["1", "#14", "nurse", "23", "ok", "", ""]])
+    b3 = census(tmp_path, "b3.tsv", [["3", "#14", "nurse", "81", "ok", "", ""]])
+    rows = ants.occupants([{"key": "b1", "cup_ids": b1, "moves": ""}, {"key": "b2", "cup_ids": "", "moves": ""},
+                           {"key": "b3", "cup_ids": b3, "moves": ""}], LAYOUT, tmp_path, {})
+    assert by(rows, "b3", 3, "81")["basis"].startswith("cup's colony")
+
+
 def test_new_ant_without_match_keeps_the_cups_colony(tmp_path):
     b1 = census(tmp_path, "b1.tsv", [["2", "#14", "nurse", "59", "ok", "", ""]])
     b2 = census(tmp_path, "b2.tsv", [["2", "#14", "nurse", "66", "ok", "", ""]])

@@ -70,7 +70,7 @@ python makoto_play/single_ant_catalog/build_catalog.py \
 
 | table | one row per | what |
 |---|---|---|
-| `rounds.tsv` | round or experiment set | label, records folder, layout sheet (a bare name is in the records folder; a path is relative to `_records`), `census` (`per_block` or `stays`, below), purpose (one line), manipulations (short), how to identify an ant |
+| `rounds.tsv` | round or experiment set | label, records folder, layout sheet (`.xlsx`, or from round 5 a `.tsv` with cup, row, col, colony, role, tag_id, note; a bare name is in the records folder, a path is relative to `_records`), `census` (`per_block` or `stays`, below), purpose (one line), manipulations (short), how to identify an ant |
 | `round_notes.tsv` | line of "what was done" | about five lines per round, each with its source |
 | `blocks.tsv` | recording block | round, phase, ant table, moves table, homography, shortcut tags, note |
 | `groups.tsv` | group of a grouping | the cups of each group (for example perturbation 1: treated / control) |

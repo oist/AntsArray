@@ -2,7 +2,7 @@
 
 Curated (``_records/catalog/``): rounds.tsv, round_notes.tsv, blocks.tsv, groups.tsv,
 lights.tsv, events.tsv, statuses.tsv, earlier.tsv, figures.tsv. Record files (``_records/<round>/``): the
-layout ``.xlsx`` and the ant table of the round, either a tag census per block
+layout ``.xlsx`` (or ``.tsv``, round 5) and the ant table of the round, either a tag census per block
 (``cup_tag_ids_<date>.tsv``, census ``per_block``) or one table for the whole round with one row
 per stay of an ant in a cup and the times it entered and left (census ``stays``), and for a block
 after a manipulation the table that maps each ant's cup after to its cup before (``moves``).
@@ -352,10 +352,25 @@ def load_history_xlsx(path, year):
     return out
 
 
+# Columns of a layout table (.tsv, round 5 on) -> the column names of the layout workbooks.
+LAYOUT_TSV = {"cup": "Well #", "row": "row", "col": "col", "colony": "Colony #", "role": "Broods",
+              "tag_id": "Tag ID", "group": "Group", "note": "Note"}
+LAYOUT_TSV_REQUIRED = ("cup", "row", "col", "colony", "role")
+
+
 def load_layout(path):
-    """cup -> grid row/col, colony, role, group and note from a ``single_ant_layout_*.xlsx``."""
+    """cup -> grid row/col, colony, role, group and note from a ``single_ant_layout_*.xlsx``, or from a
+    layout table ``.tsv`` (round 5: cup, row, col, colony, role, tag_id, note; no group column)."""
+    if Path(path).suffix.lower() == ".tsv":
+        table = read_tsv(path)
+        missing = [c for c in LAYOUT_TSV_REQUIRED if table and c not in table[0]]
+        if missing:
+            raise RecordError(f"{Path(path).name}: missing columns {missing}")
+        rows = [{xl: r.get(col, "") for col, xl in LAYOUT_TSV.items()} for r in table]
+    else:
+        rows = read_xlsx(path)
     out = {}
-    for r in read_xlsx(path):
+    for r in rows:
         if not r.get("Well #"):
             continue
         cup = int(r["Well #"])

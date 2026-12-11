@@ -12,8 +12,8 @@ A round's ants come in one of two forms (rounds.tsv ``census``):
 3. the same cup and tag ID in the previous block of the round.
 
 A matched ant keeps its colony, role and group. An ant matched to nothing takes, in the round's
-first block, the colony of the layout sheet (its ``Colony #`` is the ant's colony) and the group
-of its cup; later, the colony of its cup, marked as not matched, and the group of its cup (or
+first block with a census (round 5's test run has none), the colony of the layout sheet (its
+``Colony #`` is the ant's colony) and the group of its cup; later, the colony of its cup, marked as not matched, and the group of its cup (or
 "not known" in a block after a manipulation, where the cup no longer tells the group).
 
 ``stays``: one table for the whole round, one row per stay of an ant in a cup with the times it
@@ -134,16 +134,18 @@ def _read_table(path, year):
 
 
 def _per_block(round_blocks, layout, records_dir, groups):
-    out, prev, prev_label = [], {}, ""
-    for i, blk in enumerate(round_blocks):
+    out, prev, prev_label, first = [], {}, "", True
+    for blk in round_blocks:
         if not blk["cup_ids"]:
-            # A gap in the census breaks the evidence for an adjacent-block match.
+            # A gap in the census breaks the evidence for an adjacent-block match. A block before the
+            # round's first census (round 5's test run) leaves the layout sheet to that first census.
             prev, prev_label = {}, blk["key"]
             continue
         rows = [_row(blk["key"], r, layout[int(r["cup"])], False)
                 for r in read_tsv(Path(records_dir) / blk["cup_ids"]) if overlaps(r, blk.get("t0"), blk.get("t1"))]
-        ctx = {"prev": prev, "prev_label": prev_label, "first": i == 0, "layout": layout, "groups": groups,
+        ctx = {"prev": prev, "prev_label": prev_label, "first": first, "layout": layout, "groups": groups,
                "moves": _moves(Path(records_dir) / blk["moves"]) if blk["moves"] else None}
+        first = False
         for occ in rows:
             occ["groups"] = {g: NOT_KNOWN for g in groups}
         for occ in (o for o in rows if o["status"] != "swapped_in"):
