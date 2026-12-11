@@ -136,6 +136,40 @@ def test_read_layout(tmp_path):
     assert layout[12]["colony"] == "#21" and layout[1]["row"] == 1 and layout[1]["role"] == "nurse"
 
 
+def write_layout_tsv(p, n=41):
+    lines = ["cup\trow\tcol\tcolony\trole\ttag_id\ttag_id_source\tnote"]
+    for cup in range(1, n + 1):
+        tag = "" if cup == 11 else str(cup + 40)
+        lines.append(f"{cup}\t{(cup - 1) // 5 + 1}\t{cup % 9 or 9}\t{'Mix' if cup <= 9 else '#14'}\tforager\t{tag}\t"
+                     f"read in a block\t{'colony kept under this label' if cup <= 9 else ''}")
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_read_layout_from_a_tsv_table(tmp_path):
+    p = tmp_path / "cup_layout_round5.tsv"
+    write_layout_tsv(p)
+    layout = R.load_layout(p)
+    assert len(layout) == 41
+    assert layout[1] == {"cup": 1, "row": 1, "col": 1, "colony": "Mix", "role": "forager", "tag_id": "41",
+                         "group": "", "note": "colony kept under this label"}
+    assert layout[11]["tag_id"] == "" and layout[12]["colony"] == "#14"
+
+
+def test_a_tsv_layout_needs_41_cups(tmp_path):
+    p = tmp_path / "cup_layout_round5.tsv"
+    write_layout_tsv(p, 40)
+    with pytest.raises(R.RecordError, match="40 cups"):
+        R.load_layout(p)
+
+
+def test_a_tsv_layout_names_its_required_columns(tmp_path):
+    p = tmp_path / "cup_layout_round5.tsv"
+    write_layout_tsv(p)
+    p.write_text(p.read_text(encoding="utf-8").replace("\tcolony\t", "\tColony\t", 1), encoding="utf-8")
+    with pytest.raises(R.RecordError, match=r"missing columns \['colony'\]"):
+        R.load_layout(p)
+
+
 def test_layout_needs_41_cups(tmp_path):
     p = tmp_path / "layout.xlsx"
     write_xlsx(p, layout_rows(40))
