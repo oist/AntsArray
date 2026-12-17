@@ -17,3 +17,6 @@ ok_new	ok	an ant put in on 2026-11-12 in place of a dead or dying ant (or into t
 removed_during_treatment	ok	looked close to dying during the airflow treatment and was replaced at 22:13 on 11-12	round2_perturbation_20261112/README.md: Perturbation (Ants replaced during the treatment)
 resident	ok	the ant held the cup (its own cup, or the cup it was put into)	round1_20261026/single_ant_cup_history_20261029.xlsx: by cup ('In cup as')
 escaped_in	mixed	the ant was in another cup's place for a while (escaped into it, or put there by mistake); the cup may hold two or more ants then	round1_20261026/single_ant_cup_history_20261029.xlsx: by cup ('In cup as') + notes
+ok_tag_gaps	ok	the ant lives, but its tag is hardly or not read for part of the round (round 6: dirt on the tag); the cup's tag events say when	round6_20261211/README.md: Ants lost or dead + State at the end of the dark block
+apparently_dead	ok	apparently dead by the end: curled up or on its side in the pictures, not checked by hand; the cup's events give from when	round6_20261211/README.md: Ants lost or dead + State at the end of the dark block
+not_clear	ok	not clear whether the ant was alive at the end; the cup's events give from when	round6_20261211/README.md: State at the end of the dark block

@@ -93,6 +93,79 @@ check('page says JST', l1.jst);
 check('panel closed at start', !l1.panel);
 await shot('1_overview');
 
+// Layer 1: a round card under the pointer (or the keyboard focus) shades the round's span on the timeline
+const mouseTo = (x, y) => send('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y});
+const SHADE = `(() => { const g = $('#tl .tl-roundshade'); if (!g) return null; const r = g.querySelector('rect');
+  return {round: g.dataset.round, x0: +r.getAttribute('x'), x1: +r.getAttribute('x') + +r.getAttribute('width'),
+    pe: getComputedStyle(g).pointerEvents}; })()`;
+const bandSpan = rid => `(() => { const bands = RBY[${JSON.stringify(rid)}].blocks.map(k => $('#tl .tl-block[data-key="' + k + '"] rect.band')).filter(Boolean);
+  return {x0: Math.min(...bands.map(r => +r.getAttribute('x'))), x1: Math.max(...bands.map(r => +r.getAttribute('x') + +r.getAttribute('width')))}; })()`;
+const hovered = [];
+for (const rid of await js('ROUNDS.filter(r => r.t0 != null).map(r => r.round)')) {
+  const c = await js(`(() => { const e = $('.rcard[data-round="${rid}"]'); if (!e) return null; e.scrollIntoView({block: 'center'});
+    const b = e.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()`);
+  if (c) { await mouseTo(c.x, c.y); await settle(); }
+  const sh = c && await js(SHADE), sp = await js(bandSpan(rid));
+  hovered.push({rid, ok: !!sh && sh.round === rid && Math.abs(sh.x0 - sp.x0) < 0.6 && Math.abs(sh.x1 - sp.x1) < 0.6 && sh.pe === 'none', sh, sp});
+}
+check('hovering a round card shades the span of its recordings on the timeline', hovered.length > 0 && hovered.every(h => h.ok),
+  hovered.filter(h => !h.ok).map(h => JSON.stringify(h)).join('; ') || `${hovered.length} rounds`);
+check('hovering does not open the panel', await js(`!document.body.classList.contains('panel-open') && location.hash === ''`));
+await js('window.scrollTo(0, 0)');
+const noShade = () => js(`$('#tl .tl-roundshade') === null`);
+const cardCentre = rid => js(`(() => { const e = $('.rcard[data-round="${rid}"]'); e.scrollIntoView({block: 'nearest'});
+  const b = e.getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()`);
+const firstRid = await js('ROUNDS[0].round'), lastRid = await js('ROUNDS[ROUNDS.length - 1].round');
+let c0 = await cardCentre(firstRid);
+await mouseTo(c0.x, c0.y); await settle();
+const through = await js(`(() => { const band = $('#tl .tl-block[data-key="' + RBY[${JSON.stringify(firstRid)}].blocks[0] + '"] rect.band');
+  const b = band.getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+  return {shade: $('#tl .tl-roundshade') !== null, block: !!(hit && hit.closest('.tl-block'))}; })()`);
+check('the pointer reaches the timeline through the shade', through.shade && through.block, JSON.stringify(through));
+const gap = await js(`(() => { const [a, b] = $$('.rcard').map(e => e.getBoundingClientRect()), x = (a.right + b.left) / 2, y = a.top + a.height / 2;
+  return {x, y, isGap: document.elementFromPoint(x, y) === $('#rounds')}; })()`);
+await mouseTo(gap.x, gap.y); await settle();
+check('the shade goes in the gap between two cards', gap.isGap && await noShade(), JSON.stringify(gap));
+const shotRound = await js(`(() => { const cs = $$('.rcard').filter(e => e.getBoundingClientRect().bottom < innerHeight);
+  const e = cs[cs.length - 1]; if (!e) return null; const b = e.getBoundingClientRect();
+  return {x: b.left + b.width / 2, y: b.top + b.height / 2, round: e.dataset.round}; })()`);
+if (shotRound) { await mouseTo(shotRound.x, shotRound.y); await settle(); await shot('1b_round_hover'); }
+await mouseTo(5, 5); await settle();
+check('the shade goes when the pointer leaves the cards', await noShade());
+// Keyboard: real Tab presses (the focus a mouse click leaves on a card does not shade).
+const tab = async (shift = false) => {
+  for (const type of ['keyDown', 'keyUp']) {
+    await send('Input.dispatchKeyEvent', {type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: shift ? 8 : 0});
+  }
+  await settle();
+};
+await js(`$$('.rcard')[0].focus()`);
+await tab();
+const focusRound = await js(`document.activeElement.matches('.rcard') ? document.activeElement.dataset.round : null`);
+const fsh = await js(SHADE);
+check('keyboard focus on a round card shades its span', !!fsh && fsh.round === focusRound, fsh ? fsh.round : 'no shade');
+await tab(true); await tab(true);
+const back = await js(`({inTl: $('#tl').contains(document.activeElement), tag: document.activeElement.tagName})`);
+check('Shift+Tab from the first card reaches the timeline, and the shade goes', back.inTl && await noShade(), JSON.stringify(back));
+c0 = await cardCentre(firstRid);
+await mouseTo(c0.x, c0.y); await settle();
+check('the pointer on a card keeps the focus on the timeline', await js(`$('#tl').contains(document.activeElement)`) && !(await noShade()));
+await mouseTo(5, 5); await js('document.activeElement.blur()'); await settle();
+// A real click on the first card opens its round and zooms the timeline to it.
+c0 = await cardCentre(firstRid);
+await mouseTo(c0.x, c0.y); await settle();
+for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', {type, x: c0.x, y: c0.y, button: 'left', clickCount: 1});
+await settle();
+const zsh = await js(SHADE), zsp = await js(bandSpan(firstRid));
+check('zoomed in: the clicked round is shaded under the pointer', !!zsh && zsh.round === firstRid
+  && Math.abs(zsh.x0 - zsp.x0) < 0.6 && Math.abs(zsh.x1 - zsp.x1) < 0.6, JSON.stringify({zsh, zsp}));
+const cl = await cardCentre(lastRid);
+await mouseTo(cl.x, cl.y); await settle();
+check('zoomed in: a round outside the view draws no shade', await js(`S.view.a > RBY[${JSON.stringify(lastRid)}].t1 || S.view.b < RBY[${JSON.stringify(lastRid)}].t0`) && await noShade());
+await mouseTo(5, 5); await settle();
+check('after a click the shade goes with the pointer', await noShade());
+await js('window.scrollTo(0, 0)');
+
 // Layer 2: round card
 const first = await js('ROUNDS[0].round');
 await click('.rcard'); await settle();
@@ -164,6 +237,28 @@ if (await js(`!!BBY['20261108_b01']`)) {
 if (await js(`!!BBY['20261112_b01']`)) {
   const a = await states('20261112_b01', 13), b = await states('20261112_b02', 13);
   check('airflow set, cup 13: left out while the dead round-2 ant is in it, usable after', a.every(x => x === 'excluded') && b[0] === 'ok', `${a} | ${b}`);
+}
+// Round 6: cups with two ants have one usable time per ant, and the map shows both
+if (await js(`!!BBY['20261214_b01']`)) {
+  const antStates = (key, cup, tag) => js(`cupSegments(BBY['${key}'], ${cup}, occOf('${key}', ${cup}).find(o => o.tag_id === '${tag}')).map(s => s.state).join(',')`);
+  check('round 6: 55 ants in 41 cups', await js(`RBY['6'].nAnts === 55 && occOf('20261211_b01', 24).length === 2 && $$('.rcard').some(c => c.textContent.includes('41 cups, 55 ants'))`));
+  const dead = await antStates('20261214_b01', 24, '20'), left = await antStates('20261214_b01', 24, '81');
+  check('round 6, cup 24: the death of ID 20 leaves ID 81 usable', dead === 'ok,gone' && left === 'ok', `ID 20: ${dead} | ID 81: ${left}`);
+  const both = [await antStates('20261214_b01', 12, '26'), await antStates('20261214_b01', 12, '87')];
+  check('round 6, cup 12: an event without a tag ID is of both ants', both.every(x => x === 'gone'), both.join(' | '));
+  await js(`location.hash = '#round6/20261214_b01'`); await settle();
+  const map = await js(`({halves: $$('#pbody .cupmap .half').length, tip: $('#pbody .cupdot[aria-label="Cup 24"]').dataset.tip, bad: $$('#pbody .bad').length})`);
+  check('round 6 block: 14 cups drawn in two halves, both ants named', map.halves === 28 && map.tip.includes('ID 81') && map.tip.includes('ID 20') && map.bad === 0, map.tip.split('\n').join(' | '));
+  await js(`$('#pbody .cupmap').scrollIntoView({block: 'center'})`); await settle();
+  await shot('16_round6_block_map');
+  await js(`location.hash = '#round6/20261214_b01/cup24'`); await settle();
+  const cup = await js(`({bars: $$('#pbody .ubar').length, labels: $$('#pbody .antlabel').map(x => x.textContent), doubt: $('#pbody .usebox').textContent})`);
+  check('round 6, cup 24: one bar per ant and block', cup.bars === 4 && cup.labels.filter(x => x === 'ID 20').length === 2, `${cup.bars} bars: ${cup.labels.join(', ')}`);
+  check('round 6, cup 24: the doubtful times name the ant', cup.doubt.includes('ID 20: dead or escaped'));
+  await js(`$$('#pbody h3').find(h => h.textContent === 'Usable time').scrollIntoView()`); await settle();
+  await shot('17_round6_cup24');
+  await js(`location.hash = '#round6/cup31'`); await settle();
+  check('round 6, cup 31: the tag is read again in the dark block', (await antStates('20261214_b01', 31, '94')) === 'notag,ok' && await js(`$$('#pbody .antlabel').length === 0`));
 }
 if (await js(`(D.earlier || []).length > 0`)) {
   await js(`location.hash = ''`); await settle();

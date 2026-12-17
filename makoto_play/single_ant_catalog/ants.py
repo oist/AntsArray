@@ -51,6 +51,12 @@ def overlaps(row, t0, t1):
     return not (b1 and a and a >= b1)
 
 
+def at_a_time(rows):
+    """The largest number of ``rows`` (stays of ants in one cup) that hold at the same time."""
+    spans = [(_time(r["in_cup_from"]) or datetime.min, _time(r["in_cup_until"]) or datetime.max) for r in rows]
+    return max((sum(a <= start < z for a, z in spans) for start, _ in spans), default=0)
+
+
 def _row(block_key, r, layout_cup, stays):
     return {
         "block": block_key, "cup": int(r["cup"]), "tag_id": r.get("tag_id", ""),

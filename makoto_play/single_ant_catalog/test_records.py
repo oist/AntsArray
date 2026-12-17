@@ -62,6 +62,26 @@ def test_leave_out_window_must_name_cups(tmp_path):
         load(tmp_path, row(cups=""))
 
 
+def test_event_of_one_ant_names_its_tag(tmp_path):
+    assert load(tmp_path, row())[0]["tag_id"] == ""   # the column is optional: the event is the cup's
+    header = [*R.EVENT_COLUMNS, "tag_id"]
+
+    def one(**kw):
+        cells = row(kind="death", exclude="0", cups="24", end="").split("\t")
+        values = {**dict(zip(R.EVENT_COLUMNS, cells)), "tag_id": "20", **kw}
+        p = tmp_path / "events.tsv"
+        p.write_text("\t".join(header) + "\n" + "\t".join(values[c] for c in header) + "\n", encoding="utf-8")
+        return R.load_events(p, {"3", "4"}, {"20261118/block01"})[0]
+
+    assert one()["tag_id"] == "20" and one()["cups"] == [24]
+    assert one(tag_id="")["tag_id"] == ""
+    for cups in ("24;25", "all", ""):
+        with pytest.raises(R.RecordError, match="an event of one ant .* names one cup"):
+            one(cups=cups)
+    with pytest.raises(R.RecordError, match="bad tag_id 'ID 20'"):
+        one(tag_id="ID 20")
+
+
 def test_tsv_with_bom_and_quotes(tmp_path):
     p = tmp_path / "t.tsv"
     p.write_bytes('﻿a\tb\n"quoted start\tx\nplain\ty\n'.encode("utf-8"))
@@ -151,8 +171,21 @@ def test_read_layout_from_a_tsv_table(tmp_path):
     layout = R.load_layout(p)
     assert len(layout) == 41
     assert layout[1] == {"cup": 1, "row": 1, "col": 1, "colony": "Mix", "role": "forager", "tag_id": "41",
-                         "group": "", "note": "colony kept under this label"}
+                         "group": "", "note": "colony kept under this label", "n_ants": 1}
     assert layout[11]["tag_id"] == "" and layout[12]["colony"] == "#14"
+
+
+def test_a_tsv_layout_may_give_the_number_of_ants_of_a_cup(tmp_path):
+    p = tmp_path / "cup_layout_round6.tsv"
+    write_layout_tsv(p)
+    lines = p.read_text(encoding="utf-8").splitlines()
+    counts = ["n_ants"] + ["2" if c in (10, 41) else "1" for c in range(1, 42)]
+    p.write_text("\n".join(f"{a}\t{n}" for a, n in zip(lines, counts)) + "\n", encoding="utf-8")
+    layout = R.load_layout(p)
+    assert [c for c in layout if layout[c]["n_ants"] == 2] == [10, 41] and layout[1]["n_ants"] == 1
+    p.write_text(p.read_text(encoding="utf-8").replace("\t2\n", "\ttwo\n", 1), encoding="utf-8")
+    with pytest.raises(R.RecordError, match="cup 10: n_ants must be a whole number"):
+        R.load_layout(p)
 
 
 def test_a_tsv_layout_needs_41_cups(tmp_path):

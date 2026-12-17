@@ -7,13 +7,16 @@ JST.
 
 ## Using the catalog
 
-Open a round, then a recording block and cup to see who occupied the cup and when. Turn on
+Open a round, then a recording block and cup to see who occupied the cup and when. Pointing at a
+round card (or moving the keyboard focus to it) shades the round's span on the timeline, from the
+start of its first recording to the end of its last. Turn on
 **sources** in the details panel to find the record behind an annotation. **Figures** in a panel
 are quick looks made during the experiments (activity, rest, comparisons): click one to enlarge
 it, step through the others with the arrow keys, and read its measure before using it. In a
 cup's panel, the purple strip under each usable-time bar is the ant's rest per hour from the tag;
 its × and ○ marks are estimates, not records. Before selecting frames for analysis, check
-**Leave out** on the block and **Usable time** for the cup.
+**Leave out** on the block and **Usable time** for the cup. A cup that holds two ants (round 6) is
+drawn in two halves on a block's map and has one usable-time bar per ant, named by its tag ID.
 The `ants.csv` download has one row per occupancy record within a block. Use the round's
 matching rule and the row's `basis` to follow an ant across blocks.
 
@@ -70,12 +73,12 @@ python makoto_play/single_ant_catalog/build_catalog.py \
 
 | table | one row per | what |
 |---|---|---|
-| `rounds.tsv` | round or experiment set | label, records folder, layout sheet (`.xlsx`, or from round 5 a `.tsv` with cup, row, col, colony, role, tag_id, note; a bare name is in the records folder, a path is relative to `_records`), `census` (`per_block` or `stays`, below), purpose (one line), manipulations (short), how to identify an ant |
+| `rounds.tsv` | round or experiment set | label, records folder, layout sheet (`.xlsx`, or from round 5 a `.tsv` with cup, row, col, colony, role, tag_id, note, and n_ants when cups hold more than one ant; a bare name is in the records folder, a path is relative to `_records`), `census` (`per_block` or `stays`, below), purpose (one line), manipulations (short), how to identify an ant |
 | `round_notes.tsv` | line of "what was done" | about five lines per round, each with its source |
 | `blocks.tsv` | recording block | round, phase, ant table, moves table, homography, shortcut tags, note |
 | `groups.tsv` | group of a grouping | the cups of each group (for example perturbation 1: treated / control) |
 | `lights.tsv` | light regime period | LD with lights-on / lights-off, or DD; whether measured. No row = light not recorded (no shading) |
-| `events.tsv` | event | start, end, time note, round, block, kind, cups, description, exclude flag, source |
+| `events.tsv` | event | start, end, time note, round, block, kind, cups, tag ID (optional column, below), description, exclude flag, source |
 | `statuses.tsv` | status used in an ant table | what it means for the cup: `ok`, `weak` (use with care), `notag` (identify by cup) or `mixed` (another cup's ant in the cup); its meaning and source |
 | `earlier.tsv` | earlier test folder | label, what the records say about it, source |
 | `figures.tsv` | figure (optional table) | round, block, path of the image, title, what it shows, its measure, `per_cup`, date made, source |
@@ -89,7 +92,8 @@ The ant table of a block (`blocks.tsv`, column `cup_ids`) comes in one of two fo
 - `per_block`: a tag census per block (`cup_tag_ids_<date>.tsv`); its `colony` and `role` are the
   cup's. The ant's own colony is followed from the layout sheet through exchanges and moves tables.
 - `stays`: one table for the whole round with one row per stay of an ant in a cup
-  (`in_cup_from` / `in_cup_until`; its `colony` and `role` are the ant's). Each block gets the
+  (`in_cup_from` / `in_cup_until`, empty = no limit; its `colony` and `role` are the ant's). Two ants
+  that share a cup are two rows. Each block gets the
   stays that overlap its recording; a time no stay covers shows as "no ant listed". The round-1
   cup history workbook (`.xlsx`, sheet "by cup") is read in this form.
 
@@ -128,6 +132,11 @@ analysis of the cups named.
 (an `end` there gives the window in which it happened); `stopped`, `tag`, `weak` and `novideo`
 last until their `end`, or else the same.
 
+`tag_id` names the one ant an event is about; the event then has exactly one cup, and the build stops
+if the ant table does not list that ID in the cup. Without a `tag_id` an event is of every ant in its
+cups. In a cup with two ants (`n_ants` in the layout table) give it for every death or unread tag of
+one ant; without it, the other ant would lose its usable time too.
+
 Shortcut tags in `blocks.tsv`: `baseline`, `ld_dd`, `pert_before`, `pert_during`, `pert_after`.
 
 ## Adding a round
@@ -159,7 +168,8 @@ node makoto_play/single_ant_catalog/e2e_page.mjs <index.html> <out_dir>
 ```
 
 `e2e_page.mjs` opens the page from `file://` in headless Chrome (Node built-ins only), clicks
-through the three layers, the figures and their viewer, the hourly rest strips, the layer
+through the three layers, the round-span shade under the pointer and the keyboard focus, the
+figures and their viewer, the hourly rest strips, the layer
 switches, a shortcut, the search, the hash links, the frame/clock converter and the CSV export, checks cup states and
 leave-out frames of each round and the Earlier tests section, fails on any page error (a figure
 file that does not load is one), and saves screenshots and a log.

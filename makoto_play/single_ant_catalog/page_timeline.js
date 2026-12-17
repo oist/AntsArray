@@ -104,6 +104,26 @@ function procStrips(x, a, z, y) {
   }).join('');
 }
 
+/* The round under the pointer or the keyboard focus in the round cards (shadeTarget): its span, from the
+   start of its first recording to the end of its last, shaded over the timeline. It has its own slot
+   (#tlshade), drawn last over the bands, and a change of round redraws only that slot, so the focus on a
+   timeline element survives. Clicks and tooltips pass through it (pointer-events: none in page.css). */
+let TL_GEOM = null;   // the timeline as last drawn: {x, a, z, H}
+function drawShade(rid) {
+  S.shadedRound = rid;
+  const slot = document.getElementById('tlshade');
+  if (slot && TL_GEOM) slot.innerHTML = roundShade(rid, TL_GEOM);
+}
+function roundShade(rid, {x, a, z, H}) {
+  const r = rid == null ? null : RBY[rid];
+  if (!r || r.t0 == null || r.t1 == null || r.t1 < a || r.t0 > z) return '';
+  const x0 = x(Math.max(r.t0, a)), x1 = x(Math.min(r.t1, z));
+  const edges = [r.t0 >= a ? x0 : null, r.t1 <= z ? x1 : null].filter(v => v != null)
+    .map(v => `<line x1="${v}" x2="${v}" y1="0" y2="${H}"/>`);
+  return `<g class="tl-roundshade" data-round="${esc(r.round)}"><rect x="${x0}" y="0" width="${Math.max(2, x1 - x0)}" height="${H}"/>`
+    + `${edges.join('')}</g>`;
+}
+
 function renderTimeline() {
   const host = $('#tl'), W = Math.max(560, host.clientWidth), {a, b} = S.view;
   const x = t => TL.padL + (t - a) / (b - a) * (W - TL.padL - TL.padR);
@@ -119,7 +139,10 @@ function renderTimeline() {
   if (S.layers.manip) parts.push(eventRow(x, a, b, Y.manip, 'manip'));
   if (S.layers.proc) parts.push(procStrips(x, a, b, Y.proc));
   if (S.layers.incid) parts.push(eventRow(x, a, b, Y.incid, 'incid'));
+  parts.push('<g id="tlshade"></g>');
   host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Timeline of recordings and events">${parts.join('')}</svg>`;
+  TL_GEOM = {x, a, z: b, H};
+  drawShade(shadeTarget());
   const whole = axisSpan();
   $('#tlrange').textContent = `${fmt(a, 'short')} – ${fmt(b, 'short')}`;
   $('#tlall').hidden = a === whole.a && b === whole.b;

@@ -90,6 +90,47 @@ def test_a_status_without_a_meaning_stops_the_build(tmp_path, capsys):
     assert not out.exists()
 
 
+def one_ant_event(records, cup, tag):
+    """Replace the events of the synthetic round by the death of one ant."""
+    tsv(records / "catalog" / "events.tsv", [*EVENT_COLUMNS, "tag_id"],
+        [["E1", "2026-11-18 19:35", "", "", "9", "20261118/block01", "death", cup, "stops", "0", "round9/README.md: Timeline", tag]])
+
+
+def test_the_tag_of_an_event_must_be_an_ant_of_the_cup(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    one_ant_event(records, "3", "13")                     # cup 3 holds ID 13 in the synthetic ant table
+    data = build(tmp_path, records, root)
+    assert data["events"][0]["tag_id"] == "13"
+    one_ant_event(records, "3", "14")
+    with pytest.raises(SystemExit):
+        build(tmp_path, records, root)
+    assert "events.tsv: E1 names ID 14, which the ant tables do not list in cup 3" in capsys.readouterr().out
+
+
+OCC = {"round": "6", "block": "b1", "cup": 10, "tag_id": "2", "status": "ok", "in_cup_from": "", "in_cup_until": ""}
+STATUSES = {"ok": {"state": "ok"}, "escaped_in": {"state": "mixed"}}
+
+
+def check_counts(n_ants, *rows):
+    B.check_ant_counts([{"round": "6", "cups": [{"cup": 10, "n_ants": n_ants}]}], [{**OCC, **r} for r in rows], STATUSES)
+
+
+def test_the_ant_table_must_hold_the_ants_of_the_layout():
+    check_counts(2, {}, {"tag_id": "83"})
+    check_counts(1, {})
+    check_counts(2)                                       # no ant table yet
+    with pytest.raises(B.RecordError, match="cup 10 of round 6 holds 2 ants in the layout sheet, but the ant tables list 1 at a time"):
+        check_counts(2, {})
+    with pytest.raises(B.RecordError, match="holds 1 ant in the layout sheet, but the ant tables list 2 at a time"):
+        check_counts(1, {}, {"tag_id": "83"})
+
+
+def test_ants_one_after_the_other_and_visitors_are_not_counted_together():
+    change = "2026-12-12 10:00:00"
+    check_counts(1, {"in_cup_until": change}, {"tag_id": "83", "in_cup_from": change})
+    check_counts(1, {}, {"tag_id": "83", "status": "escaped_in"})
+
+
 FIGURE_ROWS = [
     ["F1", "9", "20261118/block01", "round9/aruco/activity.png", "Activity per cup", "One row per cup.",
      "moving seconds per minute", "1", "2026-11-19", "round9/README.md: Files"],

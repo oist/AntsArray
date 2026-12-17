@@ -48,7 +48,10 @@ for (const r of ROUNDS) {
   r.t1 = bs.length ? Math.max(...bs.map(b => b.t1)) : null;
   r.layout = Object.fromEntries(r.cups.map(c => [c.cup, c]));
   r.colonies = [...new Set(r.cups.map(c => c.colony))];
+  r.nAnts = r.cups.reduce((n, c) => n + c.n_ants, 0);
+  r.shared = r.nAnts > r.cups.length;   // some cups hold two ants or more (round 6)
 }
+const cupsChip = r => `${r.cups.length} cups${r.shared ? `, ${r.nAnts} ants` : ''}`;
 
 const KIND = {
   setup: {label: 'set-up', color: 'var(--k-setup)', layer: 'manip'},
@@ -70,7 +73,8 @@ const KIND = {
 const kindChip = k => `<span class="kind" style="background:${KIND[k].color}">${esc(KIND[k].label)}</span>`;
 const evCups = e => (e.cups === 'all' ? ALL_CUPS : e.cups);
 const touches = (e, cup) => e.cups === 'all' || e.cups.includes(cup);
-const cupsText = e => (e.cups === 'all' ? 'all cups' : e.cups.length ? `cup${e.cups.length > 1 ? 's' : ''} ${e.cups.join(', ')}` : '');
+const evAnt = e => (e.tag_id ? `, ID ${e.tag_id}` : '');
+const cupsText = e => (e.cups === 'all' ? 'all cups' : e.cups.length ? `cup${e.cups.length > 1 ? 's' : ''} ${e.cups.join(', ')}${evAnt(e)}` : '');
 function evWhen(e) {
   const a = fmt(e.t0, 'short');
   if (e.t1 == null) return a;
@@ -82,7 +86,8 @@ function evWhen(e) {
    the window in which they happened); stopped, tag, weak and novideo last until their end, or else
    the same. An excluded interval (exclude = 1) is unusable for every cup it names. A novideo
    window is missing data only: the ant stays in the analysis. The ant tables add a state per stay
-   (statuses.tsv); in a round with a table of stays, a time no stay covers has no ant listed. */
+   (statuses.tsv); in a round with a table of stays, a time no stay covers has no ant listed.
+   A cup with two ants has one usable time per ant: an event that names a tag ID is of that ant alone. */
 const COND = {death: 'gone', escape: 'gone', stopped: 'stopped', tag: 'notag', weak: 'weak', novideo: 'novideo'};
 const UNTIL_END = new Set(['stopped', 'tag', 'weak', 'novideo']);
 const CLOSERS = new Set(['setup', 'replacement']);
@@ -92,11 +97,14 @@ const STATE_LABEL = {ok: 'usable', weak: 'use with care (weak ant, or flagged by
   novideo: 'no video (missing data; keep the ant)',
   empty: 'no ant listed (empty, or only a dead ant)', gone: 'dead or escaped', excluded: 'excluded (leave out)',
   unknown: 'no tag census'};
+const stateLabel = (st, shared) => (shared && st === 'notag'
+  ? "no readable tag (identify by cup, or in a cup of two by the other ant's tag)" : STATE_LABEL[st]);
 /* Not the ant's condition: the cup map leaves these out; the usable-time bars show them. */
 const NOT_ANT_STATES = new Set(['excluded', 'novideo']);
 
-function cupConditions(rid, cup) {
-  const evs = EVENTS.filter(e => e.round === rid && touches(e, cup));
+/* The events of a cup; with ``ant`` (a row of the ant table), without those of another ant of the cup. */
+function cupConditions(rid, cup, ant = null) {
+  const evs = EVENTS.filter(e => e.round === rid && touches(e, cup) && (!ant || !e.tag_id || e.tag_id === ant.tag_id));
   const out = [];
   for (const e of evs) {
     if (e.exclude) out.push({state: 'excluded', a: e.t0, b: e.t1 ?? e.t0, ev: e});
@@ -104,7 +112,8 @@ function cupConditions(rid, cup) {
     if (!st) continue;
     let b = (e.t1 != null && UNTIL_END.has(e.kind)) ? e.t1 : null;
     if (b == null) {
-      const c = evs.find(x => x !== e && CLOSERS.has(x.kind) && x.t0 >= e.t0);
+      // The replacement of one ant of a cup does not end the state of the other.
+      const c = evs.find(x => x !== e && CLOSERS.has(x.kind) && x.t0 >= e.t0 && (!x.tag_id || !e.tag_id || x.tag_id === e.tag_id));
       b = c ? c.t0 : Infinity;
     }
     out.push({state: st, a: e.t0, b, ev: e});
@@ -114,16 +123,21 @@ function cupConditions(rid, cup) {
 
 const censusOf = bkey => OCC.filter(o => o.block === bkey);
 const occOf = (bkey, cup) => OCC.filter(o => o.block === bkey && o.cup === cup);
+/* The ants to look at one by one: the rows of a cup with two ants or more, else [null] (the cup as a whole). */
+function antsOf(b, cup) {
+  const occ = RBY[b.round].layout[cup].n_ants > 1 ? occOf(b.key, cup) : [];
+  return occ.length ? occ : [null];
+}
 const statusState = s => (D.statuses[s] || {}).state || 'weak';
 const statusText = s => (D.statuses[s] || {}).meaning || s;
 /* What a time with no stay in the ant table means: no ant listed (round with a table of stays)
    or simply no census (no table for this block). */
 const defaultState = b => (b.cup_ids && RBY[b.round].census === 'stays' ? 'empty' : 'unknown');
 
-function cupSegments(b, cup) {
+function cupSegments(b, cup, ant = null) {
   if (b.t0 == null || b.t1 == null) return [];
-  const conds = cupConditions(b.round, cup);
-  const base = occOf(b.key, cup).map(o => ({state: statusState(o.status),
+  const conds = cupConditions(b.round, cup, ant);
+  const base = (ant ? [ant] : occOf(b.key, cup)).map(o => ({state: statusState(o.status),
     a: Math.max(b.t0, T(o.in_cup_from) ?? b.t0), b: Math.min(b.t1, T(o.in_cup_until) ?? b.t1)}));
   // The active stays and events are constant between cuts, so one sample determines each segment.
   const cuts = new Set([b.t0, b.t1]);
@@ -142,10 +156,10 @@ function cupSegments(b, cup) {
   }
   return segs;
 }
-function cupWorst(b, cup) {
+function cupWorst(b, cup, ant = null) {
   // The cup map summarizes the ant's condition. The usable-time bars show exclusions and missing video.
   let st = 'unknown';
-  for (const s of cupSegments(b, cup)) if (!NOT_ANT_STATES.has(s.state) && PRIO[s.state] > PRIO[st]) st = s.state;
+  for (const s of cupSegments(b, cup, ant)) if (!NOT_ANT_STATES.has(s.state) && PRIO[s.state] > PRIO[st]) st = s.state;
   return st;
 }
 
@@ -225,7 +239,7 @@ const CSV = {
         hmats: b.hmats || 'not recorded'};
     })),
   events: () => downloadCsv('single_ant_events.csv',
-    ['id', 'start', 'end', 'time_note', 'round', 'block', 'kind', 'cups', 'description', 'exclude', 'source'],
+    ['id', 'start', 'end', 'time_note', 'round', 'block', 'kind', 'cups', 'tag_id', 'description', 'exclude', 'source'],
     EVENTS.map(e => ({...e, cups: e.cups === 'all' ? 'all' : e.cups.join(';'), exclude: e.exclude ? 1 : 0}))),
   ants: () => downloadCsv('single_ant_ants.csv',
     ['round', 'block', 'cup', 'grid_row', 'grid_col', 'cup_colony', 'cup_role', 'tag_id', 'ant_colony', 'ant_role', 'basis',
@@ -235,7 +249,9 @@ const CSV = {
 };
 
 /* ---------- state and URL hash ---------- */
-const S = {view: null, layers: {light: true, manip: true, incid: false, proc: false}, shortcut: null, sel: null};
+const S = {view: null, layers: {light: true, manip: true, incid: false, proc: false}, shortcut: null, sel: null,
+  pointerRound: null,   // the round card under the pointer
+  shadedRound: null};   // the round whose span the timeline shows shaded (see drawShade)
 function parseHash() {
   let h;
   try { h = decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) { return null; }   // a malformed link opens the overview

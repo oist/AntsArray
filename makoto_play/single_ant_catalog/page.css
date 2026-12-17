@@ -78,6 +78,9 @@ button,input,select{font:inherit;color:inherit}
 .tl-block.hl rect.band{stroke:var(--hl);stroke-width:3}
 .tl-block text{font-size:11px;fill:var(--ink);pointer-events:none}
 .tl-ev{cursor:pointer}
+.tl-roundshade{pointer-events:none}
+.tl-roundshade rect{fill:var(--hl);fill-opacity:.3}
+.tl-roundshade line{stroke:var(--warn);stroke-width:1.5}
 .tl-axis text{font-size:11px;fill:var(--muted)}
 .tl-axis line{stroke:var(--grid)}
 .rounds{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-bottom:16px}
@@ -140,6 +143,7 @@ body.show-src .src{display:block}
 .cupmap text{font-size:11px;pointer-events:none}
 .ubar{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--s-unk);margin:3px 0}
 .ubar i{display:block;height:100%}
+.antlabel{font-size:12px;color:var(--muted);margin-top:4px}
 .st-ok{background:var(--s-ok)}.st-notag{background:var(--s-notag)}.st-weak{background:var(--s-weak)}
 .st-stopped{background:var(--s-stop)}.st-gone{background:var(--s-gone)}.st-unknown{background:var(--s-unk)}
 .st-novideo{background:repeating-linear-gradient(90deg,var(--s-novid) 0 3px,var(--surface) 3px 5px)}
