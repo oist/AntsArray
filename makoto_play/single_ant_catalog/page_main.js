@@ -39,13 +39,32 @@ function renderCards() {
   $('#rounds').innerHTML = ROUNDS.map(r => {
     const bs = r.blocks.map(k => BBY[k]), excl = new Set(bs.flatMap(b => exclusionsOf(b).map(e => e.id))).size;
     const dim = sc && !bs.some(sc.match) ? ' dim' : '', sel = S.sel && S.sel.r === r.round ? ' sel' : '';
-    return `<button class="card rcard${dim}${sel}"${goAttr({r: r.round})}>
+    return `<button class="card rcard${dim}${sel}" data-round="${esc(r.round)}"${goAttr({r: r.round})}>
       <div class="rt"><b>${esc(r.label)}</b><span class="muted num">${fmt(r.t0, 'day')} → ${fmt(r.t1, 'day')}</span></div>
       <div class="purpose">${esc(r.purpose)}</div>
-      <div class="chips"><span class="chip">${r.cups.length} cups</span><span class="chip">${bs.length} recordings</span>
+      <div class="chips"><span class="chip">${cupsChip(r)}</span><span class="chip">${bs.length} recordings</span>
         ${r.manipulations ? `<span class="chip"><span class="dot" style="background:var(--k-manip)"></span>${esc(r.manipulations)}</span>` : ''}
         ${excl ? `<span class="chip crit">${excl} window${excl > 1 ? 's' : ''} to leave out</span>` : ''}</div></button>`;
   }).join('');
+}
+
+/* The round card under the mouse pointer, or else the one with the keyboard focus, has its span shaded on
+   the timeline (drawShade). The focus a mouse click leaves on a card does not count (:focus-visible), nor
+   does a tap (no hover; its emulated hover would stay). Asked afresh at every drawing of the timeline, so a
+   card replaced by renderCards leaves no stale focus shade. ``focused``: the element that has or gets the
+   focus (null while it leaves the cards). */
+function shadeTarget(focused = document.activeElement) {
+  return S.pointerRound ?? (focused && focused.matches('.rcard:focus-visible') ? focused.dataset.round : null);
+}
+function updateShade(focused) {
+  const rid = shadeTarget(focused);
+  if (rid !== S.shadedRound) drawShade(rid);
+}
+function onCardsPointer(ev) {
+  if (ev.pointerType !== 'mouse') return;
+  const card = ev.type === 'pointerleave' ? null : ev.target.closest('.rcard');
+  S.pointerRound = card ? card.dataset.round : null;
+  updateShade();
 }
 
 function renderFoot() {
@@ -280,6 +299,9 @@ function init() {
   document.addEventListener('mousemove', onTip);
   document.addEventListener('input', ev => { if (ev.target.matches('[data-conv]')) convert(ev.target); });
   $('#layers').addEventListener('change', ev => { S.layers[ev.target.dataset.layer] = ev.target.checked; renderTimeline(); });
+  for (const type of ['pointerover', 'pointerleave']) $('#rounds').addEventListener(type, onCardsPointer);
+  $('#rounds').addEventListener('focusin', ev => updateShade(ev.target));
+  $('#rounds').addEventListener('focusout', () => updateShade(null));
   $('#q').addEventListener('input', renderSearch);
   $('#q').addEventListener('focus', renderSearch);
   $('#tlall').addEventListener('click', () => { S.view = axisSpan(); S.zoomRound = null; renderTimeline(); });

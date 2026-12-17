@@ -33,6 +33,7 @@ EVENT_KINDS = {
     "recording": "a recording problem (a PC stops, cameras lose frames)",
     "novideo": "no camera sees the cups named, from start to end: missing data, the ants stay in the analysis",
 }
+# events.tsv may also have ``tag_id``: the event is of this ant only, not of every ant in the cup (a cup may hold two).
 EVENT_COLUMNS = ["id", "start", "end", "time_note", "round", "block", "kind", "cups",
                  "description", "exclude", "source"]
 FIGURE_COLUMNS = ["id", "round", "block", "path", "title", "shows", "measure", "per_cup", "made", "source"]
@@ -85,6 +86,18 @@ def parse_cups(text, where):
     return cups
 
 
+def event_tag(row, where):
+    """The tag ID of an event of one ant ('' = the event is of every ant of its cups)."""
+    tag = row.get("tag_id", "")
+    if not tag:
+        return ""
+    if not re.fullmatch(r"[0-9]+", tag):
+        raise RecordError(f"{where}: bad tag_id {tag!r} (want the number alone)")
+    if row["cups"] == "all" or len(parse_cups(row["cups"], where)) != 1:
+        raise RecordError(f"{where}: an event of one ant (tag_id {tag}) names one cup")
+    return tag
+
+
 def block_key(block):
     """'20261118/block01' -> '20261118_b01' (the id used in the page and in URL hashes)."""
     m = re.fullmatch(r"(\d{8}[^/]*)/block(\d+)", block)
@@ -118,7 +131,8 @@ def load_events(path, rounds, blocks):
             raise RecordError(f"{where}: end before start")
         events.append({**row, "start": start.strftime("%Y-%m-%d %H:%M:%S"),
                        "end": end.strftime("%Y-%m-%d %H:%M:%S") if end else "",
-                       "cups": parse_cups(row["cups"], where), "exclude": row["exclude"] == "1",
+                       "cups": parse_cups(row["cups"], where), "tag_id": event_tag(row, where),
+                       "exclude": row["exclude"] == "1",
                        "block": block_key(row["block"]) if row["block"] else ""})
     ids = [e["id"] for e in events]
     if len(ids) != len(set(ids)):
@@ -354,13 +368,22 @@ def load_history_xlsx(path, year):
 
 # Columns of a layout table (.tsv, round 5 on) -> the column names of the layout workbooks.
 LAYOUT_TSV = {"cup": "Well #", "row": "row", "col": "col", "colony": "Colony #", "role": "Broods",
-              "tag_id": "Tag ID", "group": "Group", "note": "Note"}
+              "tag_id": "Tag ID", "group": "Group", "note": "Note", "n_ants": "Ants"}
 LAYOUT_TSV_REQUIRED = ("cup", "row", "col", "colony", "role")
 
 
+def _ant_count(text, where):
+    """Ants put into a cup; a layout sheet without the column is of a round with one ant per cup."""
+    if not text:
+        return 1
+    if not re.fullmatch(r"[1-9][0-9]*", text):
+        raise RecordError(f"{where}: n_ants must be a whole number from 1, not {text!r}")
+    return int(text)
+
+
 def load_layout(path):
-    """cup -> grid row/col, colony, role, group and note from a ``single_ant_layout_*.xlsx``, or from a
-    layout table ``.tsv`` (round 5: cup, row, col, colony, role, tag_id, note; no group column)."""
+    """cup -> grid row/col, colony, role, group, note and number of ants from a ``single_ant_layout_*.xlsx``,
+    or from a layout table ``.tsv`` (round 5: cup, row, col, colony, role, tag_id, note; round 6 also n_ants)."""
     if Path(path).suffix.lower() == ".tsv":
         table = read_tsv(path)
         missing = [c for c in LAYOUT_TSV_REQUIRED if table and c not in table[0]]
@@ -377,7 +400,8 @@ def load_layout(path):
         out[cup] = {"cup": cup, "row": int(r["row"]), "col": int(r["col"]),
                     "colony": r.get("Colony #", ""), "role": r.get("Broods", ""),
                     "tag_id": r.get("Tag ID", ""), "group": r.get("Group", ""),
-                    "note": r.get("Note", "")}
+                    "note": r.get("Note", ""),
+                    "n_ants": _ant_count(r.get("Ants", ""), f"{Path(path).name} cup {cup}")}
     if len(out) != N_CUPS:
         raise RecordError(f"{path}: {len(out)} cups, expected {N_CUPS}")
     return out

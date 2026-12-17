@@ -144,7 +144,7 @@ function blockView(sel) {
     ${blockFigures(b)}
     <h3>Events in this block</h3>${eventList(eventsOfBlock(b), b.key)}
     <h3>Cups in this block</h3>${censusNote(b)}${cupMap(r, {mode: 'state', block: b, sel: sel.c})}
-    ${stateLegend(r.cups.map(c => cupWorst(b, c.cup)))}
+    ${stateLegend(r.cups.flatMap(c => antsOf(b, c.cup).map(o => cupWorst(b, c.cup, o))), r.shared)}
     ${blockUseBox(b, r)}`;
 }
 
@@ -175,13 +175,20 @@ function occRows(r, bs, cup) {
   }).join('');
 }
 
+const antLabel = o => (o.tag_id ? `ID ${o.tag_id}` : 'ant with no readable tag');
+/* One usable-time bar; in a cup of two ants one for each, with its ID above it. */
+function usableBar(b, cup, ant) {
+  const span = b.t1 - b.t0;
+  const bar = cupSegments(b, cup, ant).map(s => `<i class="st-${s.state}" style="width:${(100 * (s.b - s.a) / span).toFixed(3)}%"`
+    + `${tipAttr(`${ant ? antLabel(ant) + ': ' : ''}${stateLabel(s.state, !!ant)}\n${fmt(s.a, 'short')} – ${fmt(s.b, 'short')}`)}></i>`).join('');
+  return `${ant ? `<div class="antlabel">${esc(antLabel(ant))}</div>` : ''}<div class="ubar">${bar}</div>`;
+}
+
 function usableBars(bs, cup) {
   return bs.map(b => {
-    const segs = cupSegments(b, cup), span = b.t1 - b.t0;
-    const bar = segs.map(s => `<i class="st-${s.state}" style="width:${(100 * (s.b - s.a) / span).toFixed(3)}%"`
-      + `${tipAttr(`${STATE_LABEL[s.state]}\n${fmt(s.a, 'short')} – ${fmt(s.b, 'short')}`)}></i>`).join('');
+    const bars = antsOf(b, cup).map(o => usableBar(b, cup, o)).join('');
     return `<div style="font-size:12.5px;margin-top:6px"><a${goAttr({r: b.round, b: b.key, c: cup})}>${esc(b.block)}</a>
-      <span class="muted">${fmt(b.t0, 'short')} → ${fmt(b.t1, 'short')}</span></div><div class="ubar">${bar}</div>${restStrip(b, cup)}`;
+      <span class="muted">${fmt(b.t0, 'short')} → ${fmt(b.t1, 'short')}</span></div>${bars}${restStrip(b, cup)}`;
   }).join('');
 }
 
@@ -203,18 +210,18 @@ function cupView(sel) {
   }).join('');
   const conds = cupConditions(r.round, sel.c).filter(c => c.state !== 'excluded');
   return `<h2>Cup ${sel.c} <span class="muted">· ${esc(r.label)}</span></h2>
-    <dl class="facts">${fact('Grid', `row ${cup.row}, column ${cup.col}`)}${fact('Colony (layout sheet)', esc(cup.colony))}
+    <dl class="facts">${fact('Grid', `row ${cup.row}, column ${cup.col}`)}${r.shared ? fact('Ants in the cup', cup.n_ants) : ''}${fact('Colony (layout sheet)', esc(cup.colony))}
       ${fact('Role', esc(roleText(cup.role)))}${groups}${cup.note ? fact('Layout note', esc(cup.note)) : ''}</dl>
     <h3>Who is in this cup</h3>
     <table><thead><tr><th>Block</th><th>Tag</th><th>Ant's colony</th><th${tipAttr('Group of the ant: by its cup, or after a move by its cup before')}>Group</th>
       <th>Tag census</th><th>In the cup</th><th>Came from</th></tr></thead>
       <tbody>${occRows(r, bs, sel.c)}</tbody></table>
-    <h3>Usable time</h3>${usableBars(bs, sel.c)}${stateLegend(bs.flatMap(b => cupSegments(b, sel.c).map(s => s.state)))}${restLegend(bs, sel.c)}
+    <h3>Usable time</h3>${usableBars(bs, sel.c)}${stateLegend(bs.flatMap(b => antsOf(b, sel.c).flatMap(o => cupSegments(b, sel.c, o).map(s => s.state))), cup.n_ants > 1)}${restLegend(bs, sel.c)}
     ${cupFigures(sel)}
     <h3>Events for this cup</h3>${eventList(EVENTS.filter(e => e.round === r.round && e.cups !== 'all' && touches(e, sel.c)), sel.b)}
     <div class="usebox"><h3>Use this data</h3>
       <p><b>Identify an ant by:</b> ${esc(r.match_rule)}. In this cup:</p><ul>${cupKeys(bs, sel.c) || '<li class="muted">no tag census</li>'}</ul>
-      ${conds.length ? `<p><b>Not usable or doubtful:</b></p><ul>${conds.map(c => `<li>${esc(STATE_LABEL[c.state])} from ${esc(fmt(c.a, 'short'))}`
+      ${conds.length ? `<p><b>Not usable or doubtful:</b></p><ul>${conds.map(c => `<li>${c.ev.tag_id ? `ID ${esc(c.ev.tag_id)}: ` : cup.n_ants > 1 ? 'every ant of the cup: ' : ''}${esc(stateLabel(c.state, cup.n_ants > 1))} from ${esc(fmt(c.a, 'short'))}`
         + `${isFinite(c.b) ? ' to ' + esc(fmt(c.b, 'short')) : ' to the end of the round'} (${esc(c.ev.id)})</li>`).join('')}</ul>` : ''}
       <p class="muted">The bars apply the events above and the tag census; a window to leave out applies to every cup.</p></div>`;
 }

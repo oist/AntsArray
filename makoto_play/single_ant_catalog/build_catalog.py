@@ -23,7 +23,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from ants import occupants
+from ants import at_a_time, occupants
 from crosscheck import block_checks
 from earlier import same_recordings, scan_earlier
 from hourly import EMPTY, load_rest_series, rest_of
@@ -237,6 +237,35 @@ def check_statuses(occ, statuses):
         raise RecordError(f"statuses.tsv has no row for status {unknown} used in the ant tables")
 
 
+def check_ant_counts(rounds, occ, statuses):
+    """A cup's number of ants in the layout sheet (n_ants) against its ant table. The page shows the ants of a
+    cup one by one only where n_ants says that there are several, so a wrong number would merge two ants. An ant
+    of another cup (state "mixed") is not counted. One ant per cup is an upper limit: a cup may be empty.
+    A round without any ant table yet is not checked."""
+    stays = {}
+    for o in occ:
+        if statuses[o["status"]]["state"] != "mixed":
+            stays.setdefault((o["round"], o["cup"]), {}).setdefault(o["block"], []).append(o)
+    listed = {rid for rid, _ in stays}
+    for r in rounds:
+        for cup in r["cups"]:
+            blocks, n = stays.get((r["round"], cup["cup"]), {}), cup["n_ants"]
+            most = max((at_a_time(rows) for rows in blocks.values()), default=0)
+            if most > n or (n > 1 and most < n and r["round"] in listed):
+                raise RecordError(f"cup {cup['cup']} of round {r['round']} holds {n} ant{'s' * (n > 1)} in the layout sheet, "
+                                  f"but the ant tables list {most} at a time")
+
+
+def check_event_ants(events, occ):
+    """An event of one ant (tag_id) must name an ant that the ant tables list in that cup, in the event's
+    block if it names one: with a wrong ID the page would show the event for no ant at all."""
+    for e in (e for e in events if e["tag_id"]):
+        cup = e["cups"][0]
+        if not any(o["round"] == e["round"] and o["cup"] == cup and o["tag_id"] == e["tag_id"]
+                   and e["block"] in ("", o["block"]) for o in occ):
+            raise RecordError(f"events.tsv: {e['id']} names ID {e['tag_id']}, which the ant tables do not list in cup {cup}")
+
+
 def scan_earlier_all(rows, root):
     """Facts of each earlier-test folder in earlier.tsv (video names and small tables only)."""
     out = []
@@ -323,6 +352,8 @@ def assemble(args):
         out_occ += occ
         out_rounds.append(rentry)
     check_statuses(out_occ, cat["statuses"])
+    check_ant_counts(out_rounds, out_occ, cat["statuses"])
+    check_event_ants(cat["events"], out_occ)
     report_checks(out_blocks)
     earlier = []
     if cat["earlier"] and not only:

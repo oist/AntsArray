@@ -19,7 +19,7 @@ function statusChip(st) {
   return `<span class="chip"><span class="dot" style="background:var(--axis)"></span>${esc(st || 'not recorded')}</span>`;
 }
 const cupLinks = (e, bkey) => (e.cups === 'all' ? 'all cups' : e.cups.length
-  ? (e.cups.length > 1 ? 'cups ' : 'cup ') + e.cups.map(c => `<a${goAttr({r: e.round, b: bkey, c})}>${c}</a>`).join(', ') : '');
+  ? (e.cups.length > 1 ? 'cups ' : 'cup ') + e.cups.map(c => `<a${goAttr({r: e.round, b: bkey, c})}>${c}</a>`).join(', ') + esc(evAnt(e)) : '');
 
 function eventList(evs, bkey) {
   if (!evs.length) return '<p class="muted">None recorded.</p>';
@@ -35,10 +35,22 @@ function cupLook(r, cup, opts) {
     return {fill: g ? tint(groupColor(names.indexOf(g)), 55) : 'var(--s-unk)', stroke: colonyVar(r, cup.colony),
       tip: `Cup ${cup.cup}: ${cup.colony}, ${roleText(cup.role)}\n${opts.grouping}: ${g || 'no group'}`};
   }
-  const st = cupWorst(opts.block, cup.cup), occ = occOf(opts.block.key, cup.cup);
+  const occ = occOf(opts.block.key, cup.cup), ants = antsOf(opts.block, cup.cup);
+  if (ants.length > 1) {
+    const states = ants.map(o => cupWorst(opts.block, cup.cup, o));
+    return {fills: states.map(s => `var(--s-${STATE_VAR[s]})`), stroke: colonyVar(r, ants[0].ant_colony),
+      tip: `Cup ${cup.cup}: ${ants.length} ants\n${ants.map((o, i) => `${antText(o)}: ${stateLabel(states[i], true)}`).join('\n')}`};
+  }
+  const st = cupWorst(opts.block, cup.cup);
   const who = occ.length ? occ.map(antText).join(', then ') : (defaultState(opts.block) === 'empty' ? 'no ant listed' : 'no tag census');
   return {fill: `var(--s-${STATE_VAR[st]})`, stroke: colonyVar(r, occ.length ? occ[occ.length - 1].ant_colony : cup.colony),
     tip: `Cup ${cup.cup}: ${who}\n${STATE_LABEL[st]}`};
+}
+
+/* The disc of a cup with several ants: one sector per ant in the order of the ant table (of two, the first is the left half). */
+function sectors(cx, cy, rad, fills) {
+  const at = i => { const a = Math.PI * (0.5 + 2 * i / fills.length); return `${(cx + rad * Math.cos(a)).toFixed(2)},${(cy + rad * Math.sin(a)).toFixed(2)}`; };
+  return fills.map((f, i) => `<path class="half" d="M${cx},${cy} L${at(i)} A${rad},${rad} 0 0 1 ${at(i + 1)} Z" style="fill:${f}"/>`).join('');
 }
 
 function cupMap(r, opts) {
@@ -48,20 +60,22 @@ function cupMap(r, opts) {
     const cx = pad + (cup.col - 1) * cell, cy = pad + (cup.row - 1) * cell, look = cupLook(r, cup, opts);
     parts.push(`<g class="cupdot${opts.sel === cup.cup ? ' sel' : ''}"${goAttr({r: r.round, b: opts.block ? opts.block.key : null, c: cup.cup})}`
       + ` role="button" aria-label="Cup ${cup.cup}"${tipAttr(look.tip + '\nClick for the cup')}>`
-      + `<circle class="c" cx="${cx}" cy="${cy}" r="14" style="fill:${look.fill};stroke:${look.stroke}" stroke-width="3"/>`
+      + (look.fills ? sectors(cx, cy, 14, look.fills) : '')
+      + `<circle class="c" cx="${cx}" cy="${cy}" r="14" style="fill:${look.fills ? 'none' : look.fill};stroke:${look.stroke}" stroke-width="3"/>`
       + `<text x="${cx}" y="${cy + 4}" text-anchor="middle" style="fill:var(--ink)">${cup.cup}</text></g>`);
   }
   parts.push('</svg>');
   const colonies = r.colonies.map(c => `<span><i style="background:var(--surface);border:3px solid ${colonyVar(r, c)};border-radius:50%"></i>${esc(c)}</span>`);
   return parts.join('') + `<div class="legend"><span class="muted">ring = colony${opts.mode === 'state' ? ' of the ant' : ''}:</span>${colonies.join('')}</div>`
-    + '<p class="muted" style="font-size:12px">Grid row 1 at the top, column 1 at the left, as in the layout sheet.</p>';
+    + `<p class="muted" style="font-size:12px">Grid row 1 at the top, column 1 at the left, as in the layout sheet.${
+      opts.mode === 'state' && r.shared ? ' A cup drawn in two halves holds two ants, each half with the state of one of them (hover for which).' : ''}</p>`;
 }
 
-/* Legend of the cup states; with ``shown``, only those (always with "usable"). */
-function stateLegend(shown) {
+/* Legend of the cup states; with ``shown``, only those (always with "usable"). ``shared``: a round with cups of two ants. */
+function stateLegend(shown, shared) {
   const keep = shown ? new Set(['ok', ...shown]) : null;
   return `<div class="legend">${STATE_ORDER.filter(s => !keep || keep.has(s))
-    .map(s => `<span><i class="st-${s}"></i>${esc(STATE_LABEL[s])}</span>`).join('')}</div>`;
+    .map(s => `<span><i class="st-${s}"></i>${esc(stateLabel(s, shared))}</span>`).join('')}</div>`;
 }
 
 function groupingsHtml(r) {
@@ -119,7 +133,7 @@ function roundUseBox(r, bs) {
 function roundView(sel) {
   const r = RBY[sel.r], bs = r.blocks.map(k => BBY[k]);
   return `<h2>${esc(r.label)}</h2>
-    <p class="muted">${fmt(r.t0, 'min')} → ${fmt(r.t1, 'min')} · ${bs.length} recordings · ${r.cups.length} cups</p>
+    <p class="muted">${fmt(r.t0, 'min')} → ${fmt(r.t1, 'min')} · ${bs.length} recordings · ${cupsChip(r)}</p>
     <p>${esc(r.purpose)}</p>${srcLine(r.source)}
     <h3>What was done</h3><ol class="notes">${r.notes.map(n => `<li>${esc(n.text)}${srcLine(n.source)}</li>`).join('')}</ol>
     <h3>Recordings</h3>${recordingsTable(bs)}
