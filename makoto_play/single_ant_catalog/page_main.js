@@ -42,7 +42,7 @@ function renderCards() {
     return `<button class="card rcard${dim}${sel}" data-round="${esc(r.round)}"${goAttr({r: r.round})}>
       <div class="rt"><b>${esc(r.label)}</b><span class="muted num">${fmt(r.t0, 'day')} → ${fmt(r.t1, 'day')}</span></div>
       <div class="purpose">${esc(r.purpose)}</div>
-      <div class="chips"><span class="chip">${cupsChip(r)}</span><span class="chip">${bs.length} recordings</span>
+      <div class="chips"><span class="chip">${cupsChip(r)}</span><span class="chip">${bs.length} recordings</span>${samplesChip(r)}${clipsChip(r)}
         ${r.manipulations ? `<span class="chip"><span class="dot" style="background:var(--k-manip)"></span>${esc(r.manipulations)}</span>` : ''}
         ${excl ? `<span class="chip crit">${excl} window${excl > 1 ? 's' : ''} to leave out</span>` : ''}</div></button>`;
   }).join('');
@@ -73,7 +73,7 @@ function renderFoot() {
     <span class="code">_records/catalog/</span> (transcribed from the round READMEs; every statement carries its source, see "sources" in the panel),
     the round records (layout sheets, ant tables <span class="code">cup_tag_ids_*.tsv</span>, the round-1 cup history) and, for each block, the camera
     sidecars, the session log and the file names in <span class="code">data/</span>; for the earlier tests, the video names and the small files named
-    there. ${STANDALONE ? 'In this copy the figures are included; the record files named as sources are not.'
+    there. ${STANDALONE ? 'In this copy the figures are included; the record files named as sources and the video clips are not.'
     : `Links to record files are relative to <span class="code">${esc(m.records_bucket)}/</span>.`} Where a value has no record the page says <i>not recorded</i>.`;
   if (STANDALONE) $('.sub').insertAdjacentHTML('beforeend', ` <span class="muted">Copy of the catalog as of ${esc(m.generated)}.</span>`);
   if (m.mock) {
@@ -293,7 +293,8 @@ function init() {
   S.view = axisSpan();
   initTheme();
   initViewer();
-  renderShortcuts(); renderLayers(); renderFoot(); renderEarlier();
+  initClips();
+  renderShortcuts(); renderLayers(); renderFoot(); renderSamples(); renderEarlier();
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onKey);
   document.addEventListener('mousemove', onTip);

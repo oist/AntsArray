@@ -265,6 +265,40 @@ def test_a_rest_series_naming_a_block_the_catalog_lacks_stops_the_build(tmp_path
     assert "unknown block ['20261119_b01']" in capsys.readouterr().out
 
 
+def add_samples(records, ants=None):
+    from samples import ANALYSIS_COLUMNS, ANT_COLUMNS
+    tsv(records / "an_x" / "ants.tsv", ["ant"], [["cup 1 ID 11"]])
+    (records / "an_x" / "README.md").write_text("x", encoding="utf-8")
+    tsv(records / "catalog" / "samples.tsv", ANALYSIS_COLUMNS,
+        [["A1", "Rest per hour", "2026-11-27", "an_x", "an_x/ants.tsv", "an ant with a used hour", "an_x/README.md: Ants"]])
+    tsv(records / "catalog" / "sample_ants.tsv", ANT_COLUMNS, ants or
+        [["A1", "9", "treated", "cup 1 ID 11", "9/cup 1 ID 11"], ["A1", "9", "", "cup 3 ID 13", "9/cup 3 ID 13"]])
+
+
+def test_without_samples_tables_the_page_has_no_samples(tmp_path):
+    records, root = tree(tmp_path)
+    assert build(tmp_path, records, root)["samples"] == {"analyses": [], "rounds": {}, "total": {"ants": 0, "round_sum": 0}}
+
+
+def test_the_ants_in_the_analyses_reach_the_page(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_samples(records)
+    s = build(tmp_path, records, root)["samples"]
+    assert s["analyses"][0]["rounds"] == [{"round": "9", "n": 2, "groups": [["treated", 1], ["no group", 1]]}]
+    assert s["rounds"] == {"9": {"n": 2, "also_in": []}} and s["total"] == {"ants": 2, "round_sum": 2}
+    out = capsys.readouterr().out
+    assert "ants in the analyses: 1 analysis, 2 different ants" in out
+    assert "record links: 5 checked, 0 missing" in out          # 3 of the round, an_x/ants.tsv and an_x/README.md
+
+
+def test_samples_of_a_round_the_catalog_lacks_stop_the_build(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_samples(records, [["A1", "8", "", "cup 1 ID 11", "8/cup 1 ID 11"]])
+    with pytest.raises(SystemExit):
+        build(tmp_path, records, root)
+    assert "unknown round '8'" in capsys.readouterr().out
+
+
 def test_a_mock_of_some_rounds_keeps_only_figures_of_those_rounds():
     figures = [{"id": "F1", "rounds": ["3"]}, {"id": "F2", "rounds": ["3", "4"]}, {"id": "F3", "rounds": ["4"]}]
     assert [f["id"] for f in B.figures_of(figures, lambda rid: rid == "3")] == ["F1"]
@@ -294,3 +328,39 @@ def test_round_ids_and_census_kinds_are_checked(tmp_path):
     (cat / "rounds.tsv").write_text(text.replace("\n9\t", "\n9 b\t"), encoding="utf-8")
     with pytest.raises(B.RecordError, match="round id"):
         B.load_catalog(cat)
+
+
+CLIP_ROW = ["r9_one_cup01_day", "9", "20261118/block01", "1", "11", "treated", "day, active", "light",
+            "2026-11-18 12:00:00", "30", "round9/wells.json", "nearest to the median of its group", "made for the test"]
+
+
+def add_clips(records, film=True):
+    from clips import COLUMNS
+    tsv(records / "catalog" / "clips.tsv", COLUMNS, [CLIP_ROW])
+    (records / "clips").mkdir(exist_ok=True)
+    if film:
+        (records / "clips" / "r9_one_cup01_day.mp4").write_bytes(b"film")
+    known = {"row": dict(zip(COLUMNS, CLIP_ROW)), "cameras": [13], "notes": [], "made": "2026-12-18 10:00:00"}
+    (records / "clips" / "r9_one_cup01_day.json").write_text(json.dumps(known), encoding="utf-8")
+
+
+def test_without_a_clip_list_the_page_has_no_clips(tmp_path):
+    records, root = tree(tmp_path)
+    assert build(tmp_path, records, root)["clips"] == []
+
+
+def test_the_video_clips_reach_the_page(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_clips(records)
+    clip, = build(tmp_path, records, root)["clips"]
+    assert (clip["path"], clip["key"], clip["cameras"], clip["made"]) == (
+        "clips/r9_one_cup01_day.mp4", "20261118_b01", [13], "2026-12-18")
+    assert "video clips: 1 (0 with a note)" in capsys.readouterr().out
+
+
+def test_a_clip_without_its_film_stops_the_build(tmp_path, capsys):
+    records, root = tree(tmp_path)
+    add_clips(records, film=False)
+    with pytest.raises(SystemExit):
+        build(tmp_path, records, root)
+    assert "clips/r9_one_cup01_day.mp4" in capsys.readouterr().out

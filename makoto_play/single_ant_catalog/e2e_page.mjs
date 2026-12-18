@@ -273,6 +273,99 @@ if (await js(`(D.earlier || []).length > 0`)) {
   await js(`$('details.earlier').open = false`);
 }
 
+// Ants in the analyses (samples.tsv + sample_ants.tsv): every number on the page is the one of the data
+await js(`location.hash = ''`); await settle();
+const sm = await js(`(() => {
+  const SD = D.samples || {analyses: [], rounds: {}}, rs = ROUNDS.filter(r => SD.rounds[r.round]).map(r => r.round);
+  const t = $('#samples table.samples');
+  if (!t || !SD.analyses.length) return {n: SD.analyses.length, table: !!t};
+  const cells = $$('tbody tr', t).map(tr => [tr.dataset.analysis, $$('td', tr).slice(1).map(td => td.textContent.trim())]);
+  const want = SD.analyses.map(a => [a.id, rs.map(rid => { const x = a.rounds.find(y => y.round === rid); return x ? String(x.n) : '–'; })]);
+  const foot = $$('tfoot td', t).map(td => td.textContent.trim());
+  return {n: SD.analyses.length, table: true, heads: $$('thead [data-go]', t).map(a => a.dataset.go).join(' ') === rs.map(r => '#round' + r).join(' '),
+    cells: JSON.stringify(cells) === JSON.stringify(want), foot: JSON.stringify(foot) === JSON.stringify(rs.map(rid => String(SD.rounds[rid].n))),
+    total: $('#samples').textContent.includes(SD.total.ants + ' different ants'),
+    chips: ROUNDS.every(r => !SD.rounds[r.round] || $('.rcard[data-round="' + r.round + '"]').textContent.includes(SD.rounds[r.round].n + ' ants analysed'))};
+})()`);
+check('overview: the ants of every analysis, one column per round', sm.n > 0 && sm.table && sm.heads && sm.cells, JSON.stringify(sm));
+check('overview: per round each ant counted once over its analyses, and the total of all rounds', sm.foot && sm.total);
+check('round cards: the number of ants analysed', sm.chips);
+await js(`$('#samples') && $('#samples').scrollIntoView()`); await settle();
+await shot('1c_samples');
+await js(`window.scrollTo(0, 0)`);
+const srid = await js(`(ROUNDS.find(r => (D.samples || {analyses: []}).analyses.filter(a => a.rounds.some(x => x.round === r.round)).length > 1
+  && D.samples.analyses.some(a => (a.rounds.find(x => x.round === r.round) || {groups: []}).groups.length)) || ROUNDS[0]).round`);
+await click(`#samples thead [data-go="#round${srid}"]`); await settle();
+const sp = await js(`(() => {
+  const rid = ${JSON.stringify(srid)}, SD = D.samples || {analyses: [], rounds: {}}, rows = $$('#pbody table.samples tbody tr');
+  const want = SD.analyses.filter(a => a.rounds.some(x => x.round === rid)).map(a => [a, a.rounds.find(x => x.round === rid)]);
+  const same = rows.length === want.length && rows.every((tr, i) => { const [a, x] = want[i], td = $$('td', tr);
+    return tr.dataset.analysis === a.id && td[1].textContent.trim() === String(x.n)
+      && x.groups.every(([g, n]) => td[2].textContent.includes(g + ' ' + n)); });
+  return {hash: location.hash, rows: rows.length, want: want.length, same, groups: want.some(([, x]) => x.groups.length),
+    links: $$('#pbody table.samples a[href]').length, standalone: STANDALONE,
+    lead: !!SD.rounds[rid] && $('#pbody').textContent.includes(SD.rounds[rid].n + ' different ants')};
+})()`);
+check('a round in the overview opens its panel: the ants of each of its analyses, by group', sp.hash === `#round${srid}` && sp.same && sp.groups && sp.lead, JSON.stringify(sp));
+check('round panel: the per-ant tables of the analyses are linked (named only in the copy)', sp.standalone ? sp.links === 0 : sp.links >= sp.want, `${sp.links} links`);
+await shot('1d_round_samples');
+await js(`location.hash = ''`); await settle();
+
+// Video clips (clips.tsv): a player per clip in the panel of its round, a chip on the round card
+const crid = await js(`(ROUNDS.find(r => (D.clips || []).some(c => c.round === r.round)) || {round: null}).round`);
+if (crid === null) {
+  check('video clips: none in the data, none on the page', (await js(`$$('.rcard .chip').filter(e => /video clip/.test(e.textContent)).length`)) === 0);
+} else {
+  await js(`location.hash = ${JSON.stringify('#round' + crid)}`); await settle();
+  const cp = await js(`(async () => {
+    const rid = ${JSON.stringify(crid)}, want = D.clips.filter(c => c.round === rid), cards = $$('#pbody .clip');
+    const same = cards.length === want.length && cards.every((el, i) => el.dataset.clip === want[i].id
+      && el.querySelector('video').getAttribute('src') === (D.meta.link_base || '') + want[i].path
+      && el.textContent.includes('cup ' + want[i].cup) && el.textContent.includes(want[i].start) && el.textContent.includes(want[i].why));
+    const state = await Promise.all(cards.map(el => new Promise(done => {
+      const v = el.querySelector('video');
+      if (el.querySelector('.clipvid.miss')) return done(-1);
+      if (v.readyState >= 1) return done(v.videoWidth);
+      v.addEventListener('loadedmetadata', () => done(v.videoWidth), {once: true});
+      v.addEventListener('error', () => done(-1), {once: true});
+      setTimeout(() => done(0), 20000);
+    })));
+    return {n: cards.length, want: want.length, same, groups: $$('#pbody .clipgroup').length,
+      chip: $$('.rcard').some(e => e.textContent.includes(want.length + ' video clip')),
+      played: state.filter(w => w > 0).length, missing: state.filter(w => w < 0).length,
+      said: $$('#pbody .clipvid.miss').length, standalone: STANDALONE};
+  })()`);
+  check('round panel: one player per video clip of the round, in the order of the list, with its cup, start time and reason',
+    cp.same && cp.groups >= 1, JSON.stringify(cp));
+  check('round card: a chip counts the video clips of the round', cp.chip, JSON.stringify(cp));
+  check('video clips: every film loads (in the copy: loads from the folder next to it, or the player says that it is not there)',
+    cp.standalone ? cp.played + cp.missing === cp.want && cp.said === cp.missing : cp.played === cp.want, JSON.stringify(cp));
+  await js(`$('#pbody .clipgroup').scrollIntoView()`); await settle();
+  await shot('1e_round_clips');
+  await js(`location.hash = ''`); await settle();
+}
+// ... and the films of every other round that has clips
+for (const rid of await js(`ROUNDS.filter(r => (D.clips || []).some(c => c.round === r.round)).map(r => r.round)`)) {
+  if (rid === crid) continue;
+  await js(`location.hash = ${JSON.stringify('#round' + rid)}`); await settle();
+  const st = await js(`(async () => {
+    const want = D.clips.filter(c => c.round === ${JSON.stringify(rid)}).length, cards = $$('#pbody .clip');
+    const state = await Promise.all(cards.map(el => new Promise(done => {
+      const v = el.querySelector('video');
+      if (el.querySelector('.clipvid.miss')) return done(-1);
+      if (v.readyState >= 1) return done(v.videoWidth);
+      v.addEventListener('loadedmetadata', () => done(v.videoWidth), {once: true});
+      v.addEventListener('error', () => done(-1), {once: true});
+      setTimeout(() => done(0), 20000);
+    })));
+    return {want, n: cards.length, played: state.filter(w => w > 0).length, missing: state.filter(w => w < 0).length,
+      said: $$('#pbody .clipvid.miss').length, standalone: STANDALONE};
+  })()`);
+  check(`video clips of round ${rid}: a player per clip, and every film loads (or, in the copy, says that it is not there)`,
+    st.n === st.want && (st.standalone ? st.played + st.missing === st.want && st.said === st.missing : st.played === st.want), JSON.stringify(st));
+  await js(`location.hash = ''`); await settle();
+}
+
 // Figures: cards in the round, block and cup panels, and the viewer over the page
 if (await js(`FIGS.length > 0`)) {
   const fr = await js(`FIGS.find(f => f.blocks.length).rounds[0]`);

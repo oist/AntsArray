@@ -20,6 +20,12 @@ drawn in two halves on a block's map and has one usable-time bar per ant, named 
 The `ants.csv` download has one row per occupancy record within a block. Use the round's
 matching rule and the row's `basis` to follow an ant across blocks.
 
+**Ants in the analyses** (under the round cards) gives how many ants each analysis used, by round,
+and per round how many different ants at least one analysis used. Its last line counts every ant once
+over all rounds (the airflow set reused round-2 ants, round 4 the round-3 ants). Point at a number for
+its groups. A round's panel lists its analyses with what makes an ant count as used and the per-ant
+tables behind the number.
+
 ## Why here and not in `detection_pipeline/lib/catalog/`
 
 `detection_pipeline/lib/catalog/` is the basler-wide block catalog: it walks the whole tree,
@@ -83,6 +89,9 @@ python makoto_play/single_ant_catalog/build_catalog.py \
 | `earlier.tsv` | earlier test folder | label, what the records say about it, source |
 | `figures.tsv` | figure (optional table) | round, block, path of the image, title, what it shows, its measure, `per_cup`, date made, source |
 | `rest_series.tsv` | view of an hourly rest series (optional table) | folder below `_records`, view (for example `round3`), source |
+| `clips.tsv` | video clip (optional table) | round, block, cup, tag IDs, group, what it shows, light, start, seconds, cup-centre file, why chosen, source |
+| `samples.tsv` | analysis (optional, with `sample_ants.tsv`) | title, date made, folder, the per-ant tables it is counted from, what makes an ant count as used, source |
+| `sample_ants.tsv` | ant used by an analysis in a round | analysis, round, group, the ant as the analysis names it, `individual` (the same ant in every analysis and round) |
 
 Every row has a `source` (README section and row, or file). A value that no record gives stays
 empty and the page says *not recorded*.
@@ -119,6 +128,25 @@ belong here: a view that follows ants across cups (`cup_last` differs from `cup`
 as do an unknown block or cut-off reason. After a new block is analysed, rerun the analysis
 (see the series README), point the row at the new folder, and rebuild.
 
+`samples.tsv` and `sample_ants.tsv` are not typed by hand: `count_samples.py` writes them from the
+analyses' own per-ant tables, with the census of a built page.
+
+```bash
+python makoto_play/single_ant_catalog/count_samples.py --records Z:/ReiterU/Ants/basler/single_ants/_records \
+    --page Z:/ReiterU/Ants/basler/single_ants/_records/index.html --out <folder>
+```
+
+Check its log (`<folder>/logs/`), then copy the two tables to `_records/catalog/` and rebuild. Its `ANALYSES`
+list gives each analysis its tables, its rule for a used ant and the numbers its documents state; the
+count stops when it gets another number. An analysis counts the different individuals of a round. The
+`individual` follows an ant across rounds: round 2 and its airflow set share their cups, so cup + tag ID
+name the ant in both; a round-3 ant that changed cups keeps the cup it came from; a round-4 ant is the
+round-3 ant read with its tag in its cup before the tubes. A round-4 ant seen only after the tubes and
+matched to none before them counts as an ant of its own. The group is the round's grouping
+(`groups.tsv`) by cup; rounds 1, 2 and 2p have none. Figures without a per-ant table (the round-2
+actogram, the round-3 heat maps of every cup) are not counted. To add an analysis, add an entry to
+`ANALYSES` with a reader of its table, then rerun the count.
+
 Event kinds: `setup` (ants placed in the cups), `manipulation`, `housing` (covers, lids; moves no
 ant), `light`, `death`, `weak` (moves far less than normal, alive), `stopped` (stops moving or is
 no longer read; dead, lost or hidden not known), `tag` (tag unreadable, ant alive), `escape`,
@@ -139,6 +167,14 @@ one ant; without it, the other ant would lose its usable time too.
 
 Shortcut tags in `blocks.tsv`: `baseline`, `ld_dd`, `pert_before`, `pert_during`, `pert_after`.
 
+### Video clips
+
+`clips.tsv` is the clip list of `makoto_play/single_ant_clips` (see its README): `pick_clips.py` proposes the
+rows, `cut_clips.py --clips <catalog>/clips.tsv --out <records>/clips` cuts them into `_records/clips/<id>.mp4`
+with a record `<id>.json` each. The page plays them in the panel of their round, grouped by `group`, with the
+cup, tag IDs, start time, the cameras used, the notes of the record and the reason (`why`). The build stops if a
+film or its record is missing, or if the film was cut from a row that has since changed (cut it again).
+
 ## Adding a round
 
 1. Add a row to `rounds.tsv` (with its `census` form) and about five rows to `round_notes.tsv`.
@@ -149,6 +185,8 @@ Shortcut tags in `blocks.tsv`: `baseline`, `ld_dd`, `pert_before`, `pert_during`
 4. Add a row to `figures.tsv` for each quick-look figure in the round's records folder, and a
    row to `rest_series.tsv` once the round's blocks are in an hourly rest series.
 5. Run the build. Check the README cross-check in the log, then open the page.
+6. Once an analysis of the round has a per-ant table, add it to `ANALYSES` in `count_samples.py`,
+   run the count on the new page, copy its two tables to `_records/catalog/` and rebuild.
 
 ## A copy for people without access to the bucket
 
@@ -160,6 +198,10 @@ This writes one HTML file (about 10 MB) that opens anywhere, with every figure i
 the record files named as sources are not included, so they are shown as text. The published page is only read. The
 copy does not update itself: make a new one after a rebuild.
 
+Video clips do not fit into the file. With `--with-clips` they are copied into a folder `clips` next to the copy;
+pass the file and the folder on together (for example as one zip). Without the folder each player says in place
+that its film is not there.
+
 ## Tests
 
 ```bash
@@ -169,7 +211,7 @@ node makoto_play/single_ant_catalog/e2e_page.mjs <index.html> <out_dir>
 
 `e2e_page.mjs` opens the page from `file://` in headless Chrome (Node built-ins only), clicks
 through the three layers, the round-span shade under the pointer and the keyboard focus, the
-figures and their viewer, the hourly rest strips, the layer
+ants in the analyses (every number against the page data), the figures and their viewer, the hourly rest strips, the layer
 switches, a shortcut, the search, the hash links, the frame/clock converter and the CSV export, checks cup states and
 leave-out frames of each round and the Earlier tests section, fails on any page error (a figure
 file that does not load is one), and saves screenshots and a log.

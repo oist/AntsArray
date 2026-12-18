@@ -6,7 +6,7 @@
         --out     Z:/ReiterU/Ants/basler/single_ants/_records/index.html
 
 Inputs: the curated tables in ``<records>/catalog/`` (rounds, round_notes, blocks, groups,
-lights, events, statuses, earlier, figures, rest_series), the round records they point to (layout
+lights, events, statuses, earlier, figures, rest_series, samples + sample_ants, clips), the round records they point to (layout
 .xlsx, ant tables, moves tables, README.md, the figures, the hourly rest series), per block the camera sidecars (head only), the session log and the
 file names in ``data/``, and for the earlier tests the video names and small tables. No video,
 .h5 or .slp is opened. Every run logs to ``<catalog>/logs/``.
@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -30,7 +29,9 @@ from hourly import EMPTY, load_rest_series, rest_of
 from page import write_page
 from records import (EVENT_KINDS, N_CUPS, RecordError, block_key, check_groups, check_rounds, layout_path,
                      load_earlier, load_events, load_figures, load_groups, load_layout, load_lights,
-                     load_statuses, read_tsv)
+                     load_statuses, read_tsv, spelled_path)
+from clips import load_clips
+from samples import load_samples
 from scan import JST, scan_block
 
 HERE = Path(__file__).resolve().parent
@@ -94,6 +95,8 @@ def load_catalog(catalog_dir, only_rounds=None):
         "earlier": load_earlier(d / "earlier.tsv") if (d / "earlier.tsv").is_file() else [],
         "figures": figures_of(figures, keep),
         "all_block_keys": {block_key(b["block"]) for b in all_blocks},
+        "all_rounds": list(all_rounds),
+        "block_rounds": {b["block"]: b["round"] for b in all_blocks},
     }
 
 
@@ -103,14 +106,8 @@ def figures_of(figures, keep):
 
 
 def spelled_file(root, rel):
-    """True when ``rel`` is a file below ``root`` under exactly this spelling. A Windows drive
-    ignores the case of a name; the bucket's Linux mount, where others open the page, does not."""
-    here = Path(root)
-    for part in rel.split("/"):
-        if not here.is_dir() or part not in os.listdir(here):
-            return False
-        here = here / part
-    return here.is_file()
+    """True when ``rel`` is a file below ``root`` under exactly this spelling (see spelled_path)."""
+    return spelled_path(root, rel) and (Path(root) / rel).is_file()
 
 
 def check_figures(figures, records):
@@ -222,6 +219,8 @@ def record_links(data):
     for key in ("rounds", "blocks", "events", "lights", "figures"):
         walk(data.get(key, []))
     walk(data.get("rest", {}).get("views", []))      # not the entries: long arrays without paths
+    walk(data.get("samples", {}).get("analyses", []))
+    walk(data.get("clips", []))
     return sorted({re.sub(r"^_records/", "", m.group(0)) for t in texts for m in RECORD_LINK.finditer(t)})
 
 
@@ -342,8 +341,16 @@ def assemble(args):
     print(f"curated tables: {catalog}  ({len(cat['rounds'])} rounds, {len(cat['blocks'])} blocks, "
           f"{len(cat['events'])} events, {len(cat['earlier'])} earlier tests, {len(cat['figures'])} figures)")
     check_figures(cat["figures"], args.records)
-    # before the slow block scan, so that a bad series stops the build at once
+    # before the slow block scan, so that a bad series or sample table stops the build at once
     rest = load_rest(catalog, args.records, cat["all_block_keys"], {block_key(b["block"]) for b in cat["blocks"]})
+    samples = load_samples(catalog, args.records, cat["all_rounds"], set(cat["rounds"]))
+    if samples["analyses"]:
+        n = len(samples["analyses"])
+        print(f"ants in the analyses: {n} analys{'is' if n == 1 else 'es'}, {samples['total']['ants']} different ants")
+    clips = load_clips(catalog, args.records, cat["block_rounds"], set(cat["rounds"]))
+    if clips:
+        noted = sum(1 for c in clips if c["notes"])
+        print(f"video clips: {len(clips)} ({noted} with a note)")
     facts = scan_all(cat["blocks"], args.root, Path(args.cache), args.force)
     out_blocks, out_rounds, out_occ = [], [], []
     for rid, r in cat["rounds"].items():
@@ -370,7 +377,7 @@ def assemble(args):
                  "link_base": args.link_base},
         "kinds": EVENT_KINDS, "statuses": cat["statuses"], "rounds": out_rounds, "blocks": out_blocks,
         "events": cat["events"], "lights": cat["lights"], "occupants": out_occ, "figures": cat["figures"],
-        "rest": rest,
+        "rest": rest, "samples": samples, "clips": clips,
         "earlier": earlier, "same_recordings": same_recordings([e["facts"] for e in earlier if e["facts"]]),
     }
 

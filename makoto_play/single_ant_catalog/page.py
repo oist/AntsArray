@@ -8,13 +8,15 @@ import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-JS_FILES = ["page_core.js", "page_timeline.js", "page_panel.js", "page_figures.js", "page_hourly.js", "page_detail.js", "page_main.js"]
+JS_FILES = ["page_core.js", "page_timeline.js", "page_panel.js", "page_figures.js", "page_clips.js", "page_samples.js", "page_hourly.js",
+            "page_detail.js", "page_main.js"]
 
 
 def data_json(data):
     """JSON that is safe inside <script type=application/json>: no '<' at all, so neither '</script'
-    nor '<!--' can change how the HTML parser reads the element (JSON.parse turns \\u003c back)."""
-    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    nor '<!--' can change how the HTML parser reads the element (JSON.parse turns \\u003c back). A NaN or an
+    infinity in the data is refused: the browser could not read the page's data at all."""
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
 
 
 def render(data):

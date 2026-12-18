@@ -10,6 +10,7 @@ after a manipulation the table that maps each ant's cup after to its cup before 
 from __future__ import annotations
 
 import csv
+import os
 import re
 import zipfile
 import xml.etree.ElementTree as ET
@@ -51,6 +52,17 @@ XLSX_NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
 class RecordError(ValueError):
     """A curated table or record file does not have the expected content."""
+
+
+def spelled_path(root, rel):
+    """True when the file or folder ``rel`` ('a/b/c.png') is below ``root`` under exactly this spelling. A Windows
+    drive ignores the case of a name; the bucket's Linux mount, where others open the page, does not."""
+    here = Path(root)
+    for part in rel.split("/"):
+        if not here.is_dir() or part not in os.listdir(here):
+            return False
+        here = here / part
+    return True
 
 
 def read_tsv(path):

@@ -137,5 +137,5 @@ function roundView(sel) {
     <p>${esc(r.purpose)}</p>${srcLine(r.source)}
     <h3>What was done</h3><ol class="notes">${r.notes.map(n => `<li>${esc(n.text)}${srcLine(n.source)}</li>`).join('')}</ol>
     <h3>Recordings</h3>${recordingsTable(bs)}
-    ${roundFigures(r)}${groupingsHtml(r)}${roundUseBox(r, bs)}`;
+    ${roundClips(r)}${roundFigures(r)}${roundSamples(r)}${groupingsHtml(r)}${roundUseBox(r, bs)}`;
 }
